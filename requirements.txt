@@ -1,0 +1,8 @@
+transformers>=4.30.0
+sentence-transformers>=2.2.2
+torch>=1.12.0
+numpy
+accelerate
+llama-cpp-python
+huggingface-hub
+faiss-cpu

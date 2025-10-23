@@ -1,0 +1,14 @@
+__pycache__/
+.DS_Store
+.venv/
+build/
+eggs/
+.eggs/
+lib/
+wheels/
+.ipynb_checkpoints
+.vscode/
+Thumbs.db
+testing/data/
+testing/cache/
+testing/database/
