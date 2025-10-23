@@ -63,7 +63,7 @@ def retrieve(query: str, model: SentenceTransformer, embeddings: np.ndarray, chu
 # --------- main ----------
 def main():
     # ====== USER SETTINGS ======
-    query = "Generate a quiz on bacterial diseases as a combination of 10 MCQ and 10 fill-in-the-blank questions."
+    query = "Generate a quiz on bacterial diseases as a combination of 10 MCQ and 10 fill-in-the-blank questions. Include answer key at the end."
     top_k = 3
     embed_model_name = "sentence-transformers/all-MiniLM-L6-v2"
 
@@ -71,7 +71,7 @@ def main():
     # - a HF repo with tokenizer & model (transformers-compatible), e.g. "gpt2" or "someuser/somerepo"
     # - or a repo containing a .gguf file (llama.cpp model), e.g. "mradermacher/JSL-Med-Phi-3.5-Mini-v3-i1-GGUF"
     causal_model_repo = "mradermacher/JSL-Med-Phi-3.5-Mini-v3-GGUF"
-    max_new_tokens = 512
+    max_new_tokens = 4096
 
     # ====== LOAD DATA ======
     base_dir = os.path.dirname(__file__) if "__file__" in globals() else os.getcwd()
@@ -106,7 +106,7 @@ def main():
         print(f"- passage {i} (score={score:.4f}) len={len(text)}")
 
     # Build context prompt
-    ctxs = [f"[passage {i}]\n{chunk[:500]}" for i, _, chunk in retrieved]
+    ctxs = [f"[passage {i}]\n{chunk}" for i, _, chunk in retrieved]
     context = "\n\n".join(ctxs)
     prompt = f"""Context from documents :
 
