@@ -12,6 +12,7 @@ Thumbs.db
 testing/data/
 testing/cache/
 testing/database/
+testing/database_ocr/
 logs/
 data/
 .env
