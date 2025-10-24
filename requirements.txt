@@ -3,6 +3,22 @@ sentence-transformers>=2.2.2
 torch>=1.12.0
 numpy
 accelerate
-llama-cpp-python
+# llama-cpp-python
 huggingface-hub
 faiss-cpu
+landingai-ade
+PyMuPDF
+dotenv
+python-docx
+python-pptx
+markdown
+ftfy
+beautifulsoup4
+agentic-doc
+langchain
+tiktoken
+transformers
+langchain-text-splitters
+pymilvus
+milvus-lite
+torch

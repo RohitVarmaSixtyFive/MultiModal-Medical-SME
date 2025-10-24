@@ -12,3 +12,6 @@ Thumbs.db
 testing/data/
 testing/cache/
 testing/database/
+logs/
+data/
+.env
