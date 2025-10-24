@@ -46,11 +46,11 @@ def clean_case_reports_IDCases(input_content: str) -> str:
     """
     input_content = re.sub(r'<!--.*?-->', '', input_content, flags=re.DOTALL)
 
-    # Find the first occurrence of ## Introduction
-    first_keywords_match = re.search(r'## Introduction', input_content)
+    # Find the first occurrence of ##
+    first_keywords_match = re.search(r'## ', input_content)
 
     if not first_keywords_match:
-        print("Warning: No ## Introduction sections found!")
+        print("Warning: No ## sections found!")
         return
     
     # Extract content starting from the first ## Introduction
@@ -84,8 +84,7 @@ def clean_case_reports_IDCases(input_content: str) -> str:
             flags=re.DOTALL
         )
 
-    # Change ## Introduction to # Introduction (case separation)
-    cleaned_content = content_from_first_case.replace('## Introduction', '# Introduction')
+    cleaned_content = "# Case Study\n\n" + content_from_first_case
     cleaned_content = re.sub(r'\n{3,}', '\n\n', cleaned_content)
 
     return cleaned_content

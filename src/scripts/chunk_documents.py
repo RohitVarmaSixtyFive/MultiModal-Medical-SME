@@ -160,9 +160,6 @@ def main():
         os.makedirs(output_chunk_dir, exist_ok=True)
         
         for md_file in glob.glob(os.path.join(source_type_dir, "**", "*.md"), recursive=True):
-
-            if "part_" in md_file or 'IDCases' in md_file:
-                continue 
             logger.info(f"  Processing file: {md_file}")
             file_path = md_file
             
