@@ -118,6 +118,66 @@ def chunk_case_study(text: str) -> List[Dict[str, Any]]:
         
     return chunks
 
+def chunk_para_split(text: str, max_chunk_size: int = 1000, overlap: int = 100) -> List[Dict[str, Any]]:
+    """
+    Chunks a case study using Markdown headers first, and then further splits
+    large sections into paragraph-based subchunks up to max_chunk_size.
+    """
+    logger.info("Applying 'Hierarchical + Paragraph' chunking...")
+    chunks = []
+
+    markdown_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=MARKDOWN_SPLITTERS)
+    md_chunks = markdown_splitter.split_text(text)
+
+    for i, chunk in enumerate(md_chunks):
+        content = chunk.page_content.strip()
+        metadata = chunk.metadata
+        parent_header = ""
+
+        # Find parent header (if applicable)
+        if i > 0 and "header1" in metadata:
+            for j in range(i - 1, -1, -1):
+                if "header1" in md_chunks[j].metadata:
+                    parent_header = md_chunks[j].metadata["header1"]
+                    break
+
+        # --- Paragraph-based splitting ---
+        paragraphs = [p.strip() for p in content.split("\n\n") if p.strip()]
+        current_chunk = ""
+        current_tokens = 0
+
+        for para in paragraphs:
+            para_tokens = count_tokens(para)
+            if current_tokens + para_tokens <= max_chunk_size:
+                current_chunk += ("\n\n" + para) if current_chunk else para
+                current_tokens += para_tokens
+            else:
+                # Save the current chunk
+                if current_chunk:
+                    chunks.append({
+                        "chunk_id": str(uuid.uuid4()),
+                        "content": current_chunk.strip(),
+                        "metadata": metadata,
+                        "parent_header": parent_header,
+                        "chunk_size_tokens": current_tokens,
+                    })
+                # Start new chunk (carry overlap if needed)
+                current_chunk = para
+                current_tokens = para_tokens
+
+        # Add the final chunk for this section
+        if current_chunk:
+            chunks.append({
+                "chunk_id": str(uuid.uuid4()),
+                "content": current_chunk.strip(),
+                "metadata": metadata,
+                "parent_header": parent_header,
+                "chunk_size_tokens": current_tokens,
+            })
+
+    logger.info(f"Generated {len(chunks)} chunks (with max size {max_chunk_size})")
+    return chunks
+
 def main():
     """
     Main chunking script.
@@ -154,9 +214,15 @@ def main():
                 cleaned_content = pre_chunking_cleanup(content)
                 
                 if source_type == "textbook":
+                    logger.info("    [*] Textbook source type detected. Using 'Fixed-Size Hierarchical' chunking.")
                     chunk_list = chunk_textbook(cleaned_content)
                 elif source_type == "case-studies":
+                    logger.info("    [*] Case-studies source type detected. Using 'Pure Hierarchical' (Markdown) chunking.")
                     chunk_list = chunk_case_study(cleaned_content)
+                elif source_type == "web":
+                    print(f"source path : {md_file}")
+                    logger.info("    [*] Web source type detected. Using 'Pure Hierarchical' (Markdown) chunking.")
+                    chunk_list = chunk_para_split(cleaned_content)
                 else:
                     print(f"    [!] No chunking strategy for '{source_type}'. Skipping.")
                     continue
