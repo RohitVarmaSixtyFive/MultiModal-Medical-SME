@@ -8,7 +8,7 @@ def parse_with_docling(file_path: str) -> str:
     Parses a document using Docling to get hierarchical markdown.
     This is intended for documents *without* image extraction.
     """
-    logger.info(f"--- Parsing with Docling: {file_path}")
+    logger.info(f"Parsing with Docling: {file_path}")
     try:
         converter = DocumentConverter()
         result = converter.convert(file_path)
