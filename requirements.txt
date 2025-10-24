@@ -21,4 +21,5 @@ transformers
 langchain-text-splitters
 pymilvus
 milvus-lite
+milvus
 torch
