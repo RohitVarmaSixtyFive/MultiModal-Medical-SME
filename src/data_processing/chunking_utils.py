@@ -48,7 +48,7 @@ def pre_chunking_cleanup(text: str) -> str:
     
     # 3. Remove figure captions (assuming they start with "figure X:")
     text = re.sub(r'^figure \d+:.*$', '', text, flags=re.MULTILINE | re.IGNORECASE)
-
+    
     # 4. Remove bibliographies/references sections
     # This regex finds a "references" or "bibliography" header 
     # and removes everything that follows it.
