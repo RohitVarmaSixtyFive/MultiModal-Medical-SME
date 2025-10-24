@@ -33,42 +33,29 @@ def scrape_gutenberg_to_markdown(url):
     if title:
         markdown_content.append(f"# {clean_text(title.get_text())}\n")
     
-    # Find the main content div (adjust selector based on the actual structure)
-    # For Project Gutenberg, content is usually in a specific div
+    # Find the main content
     main_content = soup.find('body')
     
     if main_content:
-        # Process all divs that might be chapters
-        for div in main_content.find_all(['div', 'section']):
-            # Look for chapter headers (h2, h3, etc.)
-            header = div.find(['h2', 'h3', 'h4'])
-            if header:
-                header_text = clean_text(header.get_text())
+        # Track processed elements to avoid duplicates
+        processed_elements = set()
+        
+        # Process all elements in order (headers and paragraphs)
+        for element in main_content.find_all(['h2', 'h3', 'h4', 'p']):
+            # Skip if already processed
+            if element in processed_elements:
+                continue
+            
+            processed_elements.add(element)
+            
+            if element.name in ['h2', 'h3', 'h4']:
+                header_text = clean_text(element.get_text())
                 if header_text:
                     markdown_content.append(f"\n## {header_text}\n")
-            
-            # Extract paragraphs within this div
-            paragraphs = div.find_all('p', recursive=False)
-            for p in paragraphs:
-                p_text = clean_text(p.get_text())
-                if p_text and len(p_text) > 10:  # Filter out very short paragraphs
+            elif element.name == 'p':
+                p_text = clean_text(element.get_text())
+                if p_text and len(p_text) > 10:
                     markdown_content.append(f"{p_text}\n")
-        
-        # If no divs found, process all paragraphs directly
-        if len(markdown_content) <= 1:
-            all_headers = main_content.find_all(['h2', 'h3', 'h4'])
-            all_paragraphs = main_content.find_all('p')
-            
-            current_section = None
-            for element in main_content.find_all(['h2', 'h3', 'h4', 'p']):
-                if element.name in ['h2', 'h3', 'h4']:
-                    header_text = clean_text(element.get_text())
-                    if header_text:
-                        markdown_content.append(f"\n## {header_text}\n")
-                elif element.name == 'p':
-                    p_text = clean_text(element.get_text())
-                    if p_text and len(p_text) > 10:
-                        markdown_content.append(f"{p_text}\n")
     
     return '\n'.join(markdown_content)
 
@@ -78,7 +65,7 @@ def process_web_corpus():
     # Define paths
     project_root = Path(__file__).parent.parent.parent
     metadata_path = project_root / "data" / "corpus" / "web" / "metadata.json"
-    output_dir = project_root / "data" / "corpus" / "web" / "processed"
+    output_dir = project_root / "data" / "processed" / "web"
     
     # Create output directory
     output_dir.mkdir(parents=True, exist_ok=True)
