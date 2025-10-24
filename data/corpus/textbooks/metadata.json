@@ -1,0 +1,133 @@
+{
+  "files": [
+    {
+      "file_name": "gutenberg_diseases.url",
+      "source_path": "https://www.gutenberg.org/files/15283/15283-h/15283-h.htm",
+      "source_type": "textbook/web",
+      "extract_images": false,
+      "metadata": {
+        "subject": "Dieases and Its Causes, by William Thomas Councilman",
+        "source": "Project Gutenberg",
+        "publication_date": "N/A",
+        "context": "A web-scraped text about infectious disease and its causes."
+      }
+    },
+    {
+      "file_name": "harrisons_infectious_diseases/part_1.pdf",
+      "source_path": "data/corpus/textbooks/harrisons_infectious_diseases/part_1.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Harrison's Infectious Diseases",
+        "authors": ["Dennis L. Kasper", "Anthony S. Fauci"],
+        "publisher": "McGraw-Hill Education",
+        "context": "Comprehensive reference on pathophysiology, diagnosis, and treatment of infectious diseases; derived from Harrison's Principles of Internal Medicine."
+      }
+    },
+    {
+      "file_name": "harrisons_infectious_diseases/part_2.pdf",
+      "source_path": "data/corpus/textbooks/harrisons_infectious_diseases/part_2.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Harrison's Infectious Diseases",
+        "authors": ["Dennis L. Kasper", "Anthony S. Fauci"],
+        "publisher": "McGraw-Hill Education",
+        "context": "Comprehensive reference on pathophysiology, diagnosis, and treatment of infectious diseases; derived from Harrison's Principles of Internal Medicine."
+      }
+    },
+    {
+      "file_name": "harrisons_infectious_diseases/part_3.pdf",
+      "source_path": "data/corpus/textbooks/harrisons_infectious_diseases/part_3.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Harrison's Infectious Diseases",
+        "authors": ["Dennis L. Kasper", "Anthony S. Fauci"],
+        "publisher": "McGraw-Hill Education",
+        "context": "Comprehensive reference on pathophysiology, diagnosis, and treatment of infectious diseases; derived from Harrison's Principles of Internal Medicine."
+      }
+    },
+    {
+      "file_name": "harrisons_infectious_diseases/part_4.pdf",
+      "source_path": "data/corpus/textbooks/harrisons_infectious_diseases/part_4.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Harrison's Infectious Diseases",
+        "authors": ["Dennis L. Kasper", "Anthony S. Fauci"],
+        "publisher": "McGraw-Hill Education",
+        "context": "Comprehensive reference on pathophysiology, diagnosis, and treatment of infectious diseases; derived from Harrison's Principles of Internal Medicine."
+      }
+    },
+    {
+      "file_name": "clinical_infectious_disease/part_1.pdf",
+      "source_path": "data/corpus/textbooks/clinical_infectious_disease/part_1.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Clinical Infectious Disease (Second Edition)",
+        "editor": "David Schlossberg",
+        "publisher": "Cambridge University Press",
+        "context": "Clinical reference covering diagnosis, management, and case-based approaches to infectious diseases across organ systems."
+      }
+    },
+    {
+      "file_name": "clinical_infectious_disease/part_2.pdf",
+      "source_path": "data/corpus/textbooks/clinical_infectious_disease/part_2.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Clinical Infectious Disease (Second Edition)",
+        "editor": "David Schlossberg",
+        "publisher": "Cambridge University Press",
+        "context": "Clinical reference covering diagnosis, management, and case-based approaches to infectious diseases across organ systems."
+      }
+    },
+    {
+      "file_name": "clinical_infectious_disease/part_3.pdf",
+      "source_path": "data/corpus/textbooks/clinical_infectious_disease/part_3.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Clinical Infectious Disease (Second Edition)",
+        "editor": "David Schlossberg",
+        "publisher": "Cambridge University Press",
+        "context": "Clinical reference covering diagnosis, management, and case-based approaches to infectious diseases across organ systems."
+      }
+    },
+    {
+      "file_name": "clinical_infectious_disease/part_4.pdf",
+      "source_path": "data/corpus/textbooks/clinical_infectious_disease/part_4.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Clinical Infectious Disease (Second Edition)",
+        "editor": "David Schlossberg",
+        "publisher": "Cambridge University Press",
+        "context": "Clinical reference covering diagnosis, management, and case-based approaches to infectious diseases across organ systems."
+      }
+    },
+    {
+      "file_name": "clinical_infectious_disease/part_5.pdf",
+      "source_path": "data/corpus/textbooks/clinical_infectious_disease/part_5.pdf",
+      "source_type": "textbook",
+      "extract_images": true,
+      "metadata": {
+        "subject": "Infectious Disease",
+        "source": "Clinical Infectious Disease (Second Edition)",
+        "editor": "David Schlossberg",
+        "publisher": "Cambridge University Press",
+        "context": "Clinical reference covering diagnosis, management, and case-based approaches to infectious diseases across organ systems."
+      }
+    }
+  ]
+}

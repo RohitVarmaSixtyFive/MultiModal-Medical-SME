@@ -14,5 +14,8 @@ testing/cache/
 testing/database/
 testing/database_ocr/
 logs/
-data/
+data/corpus/**/*.pdf
+data/milvus_db/
+data/processed/
+data/chunked/
 .env
