@@ -78,7 +78,7 @@ def clean_case_reports_IDCases(input_content: str) -> str:
 
     for section in sections_to_remove:
         content_from_first_case = re.sub(
-            section + r'.*?(?=\n##|\Z)', 
+            re.escape(section) + r'.*?(?=\n##|\Z)', 
             '', 
             content_from_first_case, 
             flags=re.DOTALL
