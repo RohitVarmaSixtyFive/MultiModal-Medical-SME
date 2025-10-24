@@ -1,7 +1,6 @@
 import fitz
 import docx
 import pptx
-import markdown
 import re
 from ftfy import fix_text
 import logging

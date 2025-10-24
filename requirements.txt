@@ -25,3 +25,4 @@ milvus-lite
 milvus
 torch
 docling
+sentence-transformers

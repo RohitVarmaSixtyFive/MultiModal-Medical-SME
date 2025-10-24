@@ -7,6 +7,11 @@ from agentic_doc.parse import parse
 from PIL import Image
 import fitz 
 
+try:
+    from src.utils import logger
+except ImportError:
+    print("Error: Logger utility not found.")
+    sys.exit(1)
 logger = logging.getLogger(__name__)
 
 try:

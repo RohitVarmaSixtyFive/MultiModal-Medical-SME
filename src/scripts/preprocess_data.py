@@ -12,13 +12,13 @@ try:
 except ImportError:
     print("Error: Logger utility not found.")
     sys.exit(1)
-
 logger = logging.getLogger(__name__)
 
 from src.data_processing.web_parser import process_web_corpus
 from src.data_processing.landing_ai_parser import extract_content_with_landing_ai
 from src.data_processing.docling_parser import parse_with_docling
 from src.data_processing.standard_parser import extract_text_standard
+from src.data_processing.organize_case_reports import clean_case_reports_book, clean_case_reports_IDCases
 
 CORPUS_DIR = os.path.join(project_root, "data", "corpus")
 PROCESSED_DIR = os.path.join(project_root, "data", "processed")
@@ -60,18 +60,24 @@ def main():
                     
                     # For local files, construct the full path
                     # For web URLs, source_path_or_url is already the full URL
-                    if source_type != "web":
+                    if "web" not in source_type:
                         source_path_or_url = os.path.join(root, file_name)
                         if not os.path.exists(source_path_or_url):
                             logger.warning(f"File not found, skipping: {source_path_or_url}")
                             continue
-                    
+
+                    # Skip already exiting processed files
+                    output_md_path = os.path.join(os.path.join(PROCESSED_DIR, source_type), f"{os.path.splitext(file_name)[0]}.md")
+                    if os.path.exists(output_md_path):
+                        logger.info(f"Skipping already processed file: {output_md_path}")
+                        continue
+
                     logger.info(f"Processing: {file_name}")
                     
                     markdown_content = None
                     
                     file_ext = os.path.splitext(file_name)[1].lower()
-                    if source_type == "web":
+                    if "web" in source_type:
                         file_ext = ".url"
                         markdown_content = process_web_corpus(source_path_or_url)
                     else:
@@ -99,11 +105,15 @@ def main():
                                 except Exception as e_fallback:
                                     logger.critical(f"All parsers failed for {file_name}", exc_info=True)
                                     continue 
+                    
+                    if source_type == "case-studies/books":
+                        markdown_content = clean_case_reports_book(markdown_content)
+                    elif source_type == "case-studies":
+                        markdown_content = clean_case_reports_IDCases(markdown_content)
 
                     # Save Markdown Output
                     if markdown_content is not None:
-                        source_output_type = source_type if source_type != "web" else "textbook/web"
-                        output_dir = os.path.join(PROCESSED_DIR, source_output_type)
+                        output_dir = os.path.join(PROCESSED_DIR, source_type)
                         os.makedirs(output_dir, exist_ok=True)
                         
                         base_name = os.path.splitext(file_name)[0]
@@ -126,8 +136,9 @@ def main():
                 logger.error(f"Unexpected error processing {metadata_path}", exc_info=True)
 
     try:
-        with open(IMAGE_METADATA_PATH, "w", encoding="utf-8") as f:
-            json.dump(all_image_metadata, f, indent=4)
+        if all_image_metadata:
+            with open(IMAGE_METADATA_PATH, "w", encoding="utf-8") as f:
+                json.dump(all_image_metadata, f, indent=4)
         logger.info(f"Master image metadata map saved to: {IMAGE_METADATA_PATH}")
     except Exception as e:
         logger.error("Failed to save master image metadata", exc_info=True)

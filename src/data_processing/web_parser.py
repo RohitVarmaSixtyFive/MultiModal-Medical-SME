@@ -28,7 +28,6 @@ def process_web_corpus(url: str) -> str:
         soup = BeautifulSoup(response.content, 'html.parser')
         markdown_content = []
         
-        # Extract main title (usually in h1 or title)
         title = soup.find('h1')
         if title:
             markdown_content.append(f"# {clean_text(title.get_text())}\n")
@@ -36,10 +35,8 @@ def process_web_corpus(url: str) -> str:
         main_content = soup.find('body')
         
         if main_content:
-            # Track processed elements to avoid duplicates
             processed_elements = set()
             
-            # Process all elements in order (headers and paragraphs)
             for element in main_content.find_all(['h2', 'h3', 'h4', 'p']):
                 if element in processed_elements:
                     continue

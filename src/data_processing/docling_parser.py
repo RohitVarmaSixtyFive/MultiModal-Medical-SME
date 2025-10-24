@@ -1,6 +1,13 @@
 from docling.document_converter import DocumentConverter
 import logging
+import sys
 
+
+try:
+    from src.utils import logger
+except ImportError:
+    print("Error: Logger utility not found.")
+    sys.exit(1)
 logger = logging.getLogger(__name__)
 
 def parse_with_docling(file_path: str) -> str:
@@ -21,9 +28,9 @@ def parse_with_docling(file_path: str) -> str:
         
         if not output:
              raise Exception("Docling returned empty content.")
-             
+
         return output
-        
+
     except Exception as e:
         logger.error(f"Docling parser failed for {file_path}", exc_info=True)
         raise
