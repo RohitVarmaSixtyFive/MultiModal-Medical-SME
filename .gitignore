@@ -18,4 +18,6 @@ data/corpus/**/*.pdf
 data/milvus_db/
 data/processed/
 data/chunked/
+data/docstore
 .env
+testing/

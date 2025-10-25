@@ -23,8 +23,8 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter, MarkdownHea
 
 PROCESSED_DIR = os.path.join(project_root, "data", "processed")
 CHUNKED_DIR = os.path.join(project_root, "data", "chunked")
-DOCSTORE_DIR = os.path.join(project_root, "data", "docstore")  # <--- NEW
-DOCSTORE_PATH = os.path.join(DOCSTORE_DIR, "case_studies.json") # <--- NEW
+DOCSTORE_DIR = os.path.join(project_root, "data", "docstore") 
+DOCSTORE_PATH = os.path.join(DOCSTORE_DIR, "case_studies.json")
 
 # Strategy 1: Fixed-Size Hierarchical (for textbooks)
 HIERARCHICAL_SIZES = [512, 1024, 2048]
@@ -92,7 +92,7 @@ def chunk_case_study(text: str, docstore: Dict[str, str]):
     4. Splits the case block by '##' and '###' into child chunks.
     5. Stores the child chunk and the parent UUID in the final chunk list.
     """
-    logger.info("--- Applying 'Docstore Hierarchy' (Case Study) chunking...")
+    logger.info("Applying 'Docstore Hierarchy' (Case Study) chunking...")
     final_chunks = []
     
     # Split the entire document by '# Header 1'

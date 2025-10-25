@@ -293,14 +293,13 @@ if __name__ == "__main__":
     end_time = time.time()
     print(f"Query completed in {end_time - start_time:.2f} seconds.")
     print(f"Found {len(results_both)} contexts.")
-    for i, item in enumerate(results_both): 
-        print(f"  {i+1}.(Score: {item.rerank_score:.4f})\n")
-        if i == 0:
-            with open("sample_retrieved_context.txt", "w", encoding="utf-8") as f:
-                f.write(f"Source File: {item.source_file}\n")
-                f.write(f"Rerank Score: {item.rerank_score}\n")
-                f.write("Content:\n")
-                f.write(item.content)
+    with open("sample_retrieved_context_1.txt", "w", encoding="utf-8") as f:
+        for i, item in enumerate(results_both): 
+            f.write(f"Source File: {item.source_file}\n")
+            f.write(f"Rerank Score: {item.rerank_score}\n")
+            f.write("Content:\n")
+            f.write(item.content)
+            f.write("\n" + "="*80 + "\n")
 
     # Test Case 2: Search Textbooks Only
     print("\nTesting Search: Textbooks Only")
@@ -309,7 +308,14 @@ if __name__ == "__main__":
     end_time = time.time()
     print(f"Query completed in {end_time - start_time:.2f} seconds.")
     print(f"Found {len(results_tb)} contexts.")
-    
+    with open("sample_retrieved_context_2.txt", "w", encoding="utf-8") as f:
+        for i, item in enumerate(results_tb): 
+            f.write(f"Source File: {item.source_file}\n")
+            f.write(f"Rerank Score: {item.rerank_score}\n")
+            f.write("Content:\n")
+            f.write(item.content)
+            f.write("\n" + "="*80 + "\n")
+
     # Test Case 3: Search Case Studies Only
     print("\nTesting Search: Case Studies Only")
     start_time = time.time()
@@ -317,6 +323,12 @@ if __name__ == "__main__":
     end_time = time.time()
     print(f"Query completed in {end_time - start_time:.2f} seconds.")
     print(f"Found {len(results_cs)} contexts.")
+    with open("sample_retrieved_context_3.txt", "w", encoding="utf-8") as f:
+        for i, item in enumerate(results_cs): 
+            f.write(f"Source File: {item.source_file}\n")
+            f.write(f"Rerank Score: {item.rerank_score}\n")
+            f.write("Content:\n")
+            f.write(item.content)
+            f.write("\n" + "="*80 + "\n")
 
-    # No need to call retriever.close()
     print("\nExample usage finished.")
