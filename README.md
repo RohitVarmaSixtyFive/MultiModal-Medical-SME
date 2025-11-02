@@ -138,3 +138,30 @@ The foundational data pipeline and the core RAG retrieval mechanism are now comp
 2.  Package the Q&A, quiz generation, and potentially report generation (including exporting to PDF/DOCX) functionalities as distinct tools with well-defined inputs and outputs. Implement the required Email Automation tool.
 3.  Design and implement the agent logic that can understand user requests, plan sequences of tool calls, manage context/memory, and execute the plan to fulfill complex tasks (like "research topic X and email me a summary report").
 4.  Build the main API server to provide an interface for interacting with the agent. Define API endpoints, request/response schemas, and potentially handle user sessions/history.
+
+
+## Problems
+- Milvus deprecated version does not support BM25. milvus package is outdated and using milvus-server code, BM25 did not work. Had to use the updated milvus-lite package which no longer supports the milvus-server code. needed changes in the code to connect from server to local dir
+- MedQwen 14B thinking model was 9.5tokens/sec and with rag (2048 tokens) it took more than 5 mins for inference
+
+```
+graph TD
+    A[User Query (Text or Text+Image)] --> B{1. Gemini API (Orchestrator)};
+    B -- classifies as 'conversational' --> C[Generate Chat Response];
+    B -- classifies as 'expert_text_query' --> D{2. RAG Retriever};
+    B -- classifies as 'expert_image_query' --> D;
+
+    D -- retrieve("textbooks", "case_studies") --> E[Get Text Context from Milvus];
+
+    subgraph "Expert Answering"
+        E -- pass context --> F{3a. MedQwen-14B (Local)};
+        E -- pass context & image --> G{3b. MedGemma-4B (Local)};
+    end
+
+    D -- route based on classification --> F;
+    D -- route based on classification --> G;
+
+    F -- generates final answer --> H[Format & Return Response];
+    G -- generates final answer --> H;
+    C --> H;
+```

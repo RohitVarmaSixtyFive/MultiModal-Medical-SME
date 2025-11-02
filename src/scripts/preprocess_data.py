@@ -23,7 +23,7 @@ from src.data_processing.organize_case_reports import clean_case_reports_book, c
 CORPUS_DIR = os.path.join(project_root, "data", "corpus")
 PROCESSED_DIR = os.path.join(project_root, "data", "processed")
 IMAGE_DIR = os.path.join(PROCESSED_DIR, "images")
-IMAGE_METADATA_PATH = os.path.join(PROCESSED_DIR, "image_metadata.json")
+IMAGE_METADATA_PATH = os.path.join(IMAGE_DIR, "image_metadata.json")
 
 
 def main():

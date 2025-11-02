@@ -7,7 +7,8 @@ import torch
 from sklearn.preprocessing import normalize
 from pymilvus import (
     connections, utility,
-    Collection, CollectionSchema, FieldSchema, DataType
+    Collection, CollectionSchema, FieldSchema, DataType,
+    Function, FunctionType
 )
 from sentence_transformers import SentenceTransformer
 
@@ -23,7 +24,7 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 CHUNKED_DIR = os.path.join(project_root, "data", "chunked")
-MILVUS_DB_DIR = os.path.join(project_root, "data", "milvus_db")
+MILVUS_DB_PATH = os.path.join(project_root, "data", "milvus_db")
 EMBEDDING_MODEL = "pritamdeka/S-PubMedBert-MS-MARCO"
 EMBEDDING_DIM = 768  # S-PubMedBert-MS-MARCO output dimension
 
@@ -32,56 +33,83 @@ TEXTBOOK_COLLECTION = "pathology_textbooks"
 CASE_STUDY_COLLECTION = "pathology_case_studies"
 INSERT_BATCH_SIZE = 128
 
+
 def connect_to_milvus():
-    logger.info("Connecting to Milvus server at 127.0.0.1:19530...")
+    os.makedirs(MILVUS_DB_PATH, exist_ok=True)
+    db_path = os.path.join(MILVUS_DB_PATH, "milvus.db")
+
+    logger.info(f"Using Milvus Lite. Connecting to database file at: {db_path}")
     try:
         connections.connect(
             alias=MILVUS_ALIAS, 
-            host='127.0.0.1', 
-            port='19530'
+            uri=db_path
         )
-        logger.info("Connected to Milvus successfully.")
+        logger.info("Connected to Milvus Lite successfully.")
     except Exception as e:
-        logger.critical(f"Failed to connect to Milvus: {e}", exc_info=True)
+        logger.critical(f"Failed to connect to Milvus Lite: {e}", exc_info=True)
         sys.exit(1)
 
 def create_milvus_collections():
     """Defines and creates the two Milvus collections."""
+
+    bm25_func = Function(
+        name="bm25_func",
+        input_field_names=["content"],
+        output_field_names=["bm25_embedding"],
+        function_type=FunctionType.BM25
+    )
     
-    # 1. Schema for Textbooks (Parent-Child)
+    # 1. Define Schema for Textbooks
+    textbook_fields = [
+        FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, is_primary=True, max_length=36),
+        FieldSchema(name="source_file", dtype=DataType.VARCHAR, max_length=1024),
+        FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=16384, enable_analyzer=True), 
+        FieldSchema(name="parent_chunk_1024", dtype=DataType.VARCHAR, max_length=32768), 
+        FieldSchema(name="parent_chunk_2048", dtype=DataType.VARCHAR, max_length=65535), 
+        FieldSchema(name="content_embedding", dtype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM),
+        FieldSchema(name="bm25_embedding", dtype=DataType.SPARSE_FLOAT_VECTOR)
+    ]
+    textbook_schema = CollectionSchema(
+        textbook_fields, 
+        "Pathology textbooks with hybrid search",
+        functions=[bm25_func]
+    )
+
+    # 2. Define Schema for Case Studies
+    case_study_fields = [
+        FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, is_primary=True, max_length=36),
+        FieldSchema(name="source_file", dtype=DataType.VARCHAR, max_length=1024),
+        FieldSchema(name="case_header", dtype=DataType.VARCHAR, max_length=2048),
+        FieldSchema(name="content_metadata_json", dtype=DataType.VARCHAR, max_length=8192),
+        FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=65535, enable_analyzer=True), 
+        FieldSchema(name="case_block_id", dtype=DataType.VARCHAR, max_length=36), 
+        FieldSchema(name="content_embedding", dtype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM),
+        FieldSchema(name="bm25_embedding", dtype=DataType.SPARSE_FLOAT_VECTOR)
+    ]
+    case_study_schema = CollectionSchema(
+        case_study_fields, 
+        "Pathology case studies with hybrid search",
+        functions=[bm25_func]
+    )
+
+    # 3. Create collections if they don't exist
     if not utility.has_collection(TEXTBOOK_COLLECTION, using=MILVUS_ALIAS):
         logger.info(f"Creating collection: {TEXTBOOK_COLLECTION}")
-        textbook_fields = [
-            FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, is_primary=True, max_length=36),
-            FieldSchema(name="source_file", dtype=DataType.VARCHAR, max_length=1024),
-            FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=16384), 
-            FieldSchema(name="parent_chunk_1024", dtype=DataType.VARCHAR, max_length=32768), 
-            FieldSchema(name="parent_chunk_2048", dtype=DataType.VARCHAR, max_length=65535), 
-            FieldSchema(name="content_embedding", dtype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
-        ]
-        textbook_schema = CollectionSchema(textbook_fields, "Pathology textbooks with hierarchical chunks")
-        Collection(TEXTBOOK_COLLECTION, textbook_schema, using=MILVUS_ALIAS)
+        textbook_collection = Collection(TEXTBOOK_COLLECTION, textbook_schema, using=MILVUS_ALIAS)
         logger.info(f"Collection {TEXTBOOK_COLLECTION} created.")
+    else:
+        textbook_collection = Collection(TEXTBOOK_COLLECTION, using=MILVUS_ALIAS)
 
-    # 2. Schema for Case Studies (Metadata-based)
     if not utility.has_collection(CASE_STUDY_COLLECTION, using=MILVUS_ALIAS):
         logger.info(f"Creating collection: {CASE_STUDY_COLLECTION}")
-        case_study_fields = [
-            FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, is_primary=True, max_length=36),
-            FieldSchema(name="source_file", dtype=DataType.VARCHAR, max_length=1024),
-            FieldSchema(name="case_header", dtype=DataType.VARCHAR, max_length=2048),
-            FieldSchema(name="content_metadata_json", dtype=DataType.VARCHAR, max_length=8192),
-            FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=65535), 
-            FieldSchema(name="case_block_id", dtype=DataType.VARCHAR, max_length=36), 
-            FieldSchema(name="content_embedding", dtype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
-        ]
-        case_study_schema = CollectionSchema(case_study_fields, "Pathology case studies with header metadata")
-        Collection(CASE_STUDY_COLLECTION, case_study_schema, using=MILVUS_ALIAS)
+        case_study_collection = Collection(CASE_STUDY_COLLECTION, case_study_schema, using=MILVUS_ALIAS)
         logger.info(f"Collection {CASE_STUDY_COLLECTION} created.")
+    else:
+        case_study_collection = Collection(CASE_STUDY_COLLECTION, using=MILVUS_ALIAS)
 
     return (
-        Collection(TEXTBOOK_COLLECTION, using=MILVUS_ALIAS),
-        Collection(CASE_STUDY_COLLECTION, using=MILVUS_ALIAS)
+        textbook_collection, 
+        case_study_collection
     )
 
 def load_embedding_model():
@@ -147,7 +175,7 @@ def main():
                 
                 # Generate embeddings
                 embeddings = generate_embeddings(texts_to_embed, model)
-                
+
                 # Prepare data for Milvus insertion
                 data_to_insert = []
                 if source_type == "textbook":
@@ -157,7 +185,7 @@ def main():
                         [chunk['content'] for chunk in batch_chunks],
                         [chunk['parent_chunk_1024'] for chunk in batch_chunks],
                         [chunk['parent_chunk_2048'] for chunk in batch_chunks],
-                        embeddings
+                        embeddings.tolist(),
                     ]
                 elif source_type == "case-studies":
                     data_to_insert = [
@@ -167,7 +195,7 @@ def main():
                         [json.dumps(chunk.get('content_metadata', {})) for chunk in batch_chunks],
                         [chunk['content'] for chunk in batch_chunks],
                         [chunk['case_block_id'] for chunk in batch_chunks],
-                        embeddings
+                        embeddings.tolist(),
                     ]
                 
                 # Insert into Milvus
@@ -190,8 +218,8 @@ def main():
                 logger.info(f"Creating index for collection: {col.name}")
                 index_params = {
                     "metric_type": "L2", 
-                    "index_type": "HNSW", 
-                    "params": {"M": 16, "efConstruction": 256}
+                    "index_type": "AUTOINDEX", 
+                    "params": {}
                 }
                 
                 col.create_index(
@@ -202,6 +230,22 @@ def main():
                 logger.info(f"Index created for {col.name}.")
             else:
                 logger.info(f"Index 'vector_index' already exists for {col.name}.")
+            
+            if not col.has_index(index_name="sparse_index"):
+                logger.info(f"Creating sparse index (SPARSE_INVERTED_INDEX) for collection: {col.name}")
+                sparse_index_params = {
+                    "metric_type": "IP",  # Sparse vectors use IP (Inner Product)
+                    "index_type": "SPARSE_INVERTED_INDEX",
+                    "params": {"drop_ratio_build": 0.1}
+                }
+                col.create_index(
+                    field_name="bm25_embedding",
+                    index_params=sparse_index_params,
+                    index_name="sparse_index"
+                )
+                logger.info(f"Sparse index created for {col.name}.")
+            else:
+                logger.info(f"Sparse index 'sparse_index' already exists for {col.name}.")
 
             col.load()
             logger.info(f"Collection {col.name} loaded into memory.")

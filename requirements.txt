@@ -3,7 +3,6 @@ sentence-transformers>=2.2.2
 torch>=1.12.0
 numpy
 accelerate
-# llama-cpp-python
 huggingface-hub
 faiss-cpu
 landingai-ade
@@ -22,7 +21,19 @@ transformers
 langchain-text-splitters
 pymilvus
 milvus-lite
-milvus
 torch
 docling
 sentence-transformers
+google-generativeai
+fastapi
+uvicorn[standard]
+pydantic
+python-multipart
+httpx
+bitsandbytes
+pillow
+llama-cpp-python[server]
+langchain
+langchain_core
+langchain-google-genai
+langchain-openai
