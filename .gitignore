@@ -21,3 +21,4 @@ data/chunked/
 data/docstore
 .env
 testing/
+models/
