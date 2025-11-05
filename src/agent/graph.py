@@ -1,7 +1,7 @@
 import os
 import sys
 import json
-from typing import TypedDict, List, Literal, Annotated
+from typing import TypedDict, List, Literal, Annotated, Optional
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -10,7 +10,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser, JsonOutputParser
 from langchain_core.runnables import RunnablePassthrough
-import re
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
@@ -26,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 try:
     from src.llm_core.models import ROUTING_LLM
-    from src.agent.tools import retriever, generation_tools, format_as_markdown, generate_docx_report, generate_pptx_report, generate_pdf_report, send_email
+    from src.agent.tools import retriever, generation_tools, format_as_markdown
 except ImportError as e:
     logger.critical(f"Failed to import agent modules: {e}", exc_info=True)
     sys.exit(1)
@@ -38,6 +37,7 @@ class AgentState(TypedDict):
     image_context: str
     task_type: str
     raw_answer: str
+    image_base64: Optional[str]
 
 
 # NODE 1: Generate Standalone Query
@@ -103,6 +103,8 @@ def node_retrieve_context(state: AgentState) -> dict:
     query = state["standalone_query"]
     doc_scope = state["context"].replace("Doc scope: ", "") 
     fetch_images = state["image_context"] == "yes"
+    if state.get("image_base64", None):
+        fetch_images = False
     
     final_context = ""
     
@@ -136,6 +138,7 @@ def node_generate_answer(state: AgentState) -> dict:
     task_type = state["task_type"]
     query = state["standalone_query"]
     context = state["context"]
+    image_base64 = state.get("image_base64", None)
     
     if task_type not in tool_map:
         logger.warning(f"Unknown task type: {task_type}. Defaulting to chat.")
@@ -144,7 +147,7 @@ def node_generate_answer(state: AgentState) -> dict:
     tool_function = tool_map[task_type]
     
     try:
-        raw_answer = tool_function.invoke({"query": query, "context": context})
+        raw_answer = tool_function.invoke({"query": query, "context": context, "image_base64": image_base64})
         return {"raw_answer": raw_answer}
     except Exception as e:
         logger.error(f"Error executing generation tool {task_type}: {e}", exc_info=True)
@@ -165,32 +168,7 @@ def node_chat(state: AgentState) -> dict:
     })
     return {"messages": [AIMessage(content=answer)]}
 
-# NODE 6: Post-Processor Router
-def node_post_processor_router(state: AgentState) -> str:
-    """
-    Parses the standalone_query to see if a post-processing step
-    (email, docx, pptx, pdf) is required.
-    """
-    logger.info("--- Node: post_processor_router ---")
-    query = state["standalone_query"].lower()
-    
-    if "email" in query:
-        logger.info("Routing to: email")
-        return "email"
-    if "docx" in query or ".doc" in query:
-        logger.info("Routing to: docx")
-        return "docx"
-    if "pptx" in query or "powerpoint" in query or "slide" in query:
-        logger.info("Routing to: pptx")
-        return "pptx"
-    if "pdf" in query:
-        logger.info("Routing to: pdf")
-        return "pdf"
-    
-    logger.info("Routing to: format_answer (default)")
-    return "format_answer"
-
-# NODE 7: Format Answer (Tool Call)
+# NODE 6: Format Answer (Tool Call)
 def node_format_answer(state: AgentState) -> dict:
     """Formats the raw answer from the generation node."""
     logger.info("--- Node: format_answer ---")
@@ -201,93 +179,6 @@ def node_format_answer(state: AgentState) -> dict:
     except Exception as e:
         logger.error(f"Error in format_answer node: {e}", exc_info=True)
         return {"messages": [AIMessage(content=state["raw_answer"])]}
-
-
-def node_save_as_docx(state: AgentState) -> dict:
-    """Generates a DOCX file and returns a link."""
-    logger.info("--- Node: node_save_as_docx ---")
-    query = state["standalone_query"]
-    content = state["raw_answer"]
-    filename_base = query.replace(" ", "_")[:20] # Simple filename
-    
-    file_path = generate_docx_report(
-        filename=f"{filename_base}_report",
-        title=query,
-        content=content
-    )
-    
-    if "Error:" in file_path:
-        return {"messages": [AIMessage(content=file_path)]}
-        
-    # Format the file path for the user
-    formatted_msg = format_as_markdown(
-        f"Here is your DOCX report:\n{file_path}"
-    )
-    return {"messages": [AIMessage(content=formatted_msg)]}
-
-def node_save_as_pptx(state: AgentState) -> dict:
-    """Generates a PPTX file and returns a link."""
-    logger.info("--- Node: node_save_as_pptx ---")
-    query = state["standalone_query"]
-    content = state["raw_answer"]
-    filename_base = query.replace(" ", "_")[:20]
-    
-    file_path = generate_pptx_report(
-        filename=f"{filename_base}_report",
-        title=query,
-        content=content
-    )
-    
-    if "Error:" in file_path:
-        return {"messages": [AIMessage(content=file_path)]}
-
-    formatted_msg = format_as_markdown(
-        f"Here is your PPTX presentation:\n{file_path}"
-    )
-    return {"messages": [AIMessage(content=formatted_msg)]}
-
-def node_save_as_pdf(state: AgentState) -> dict:
-    """Generates a PDF file and returns a link."""
-    logger.info("--- Node: node_save_as_pdf ---")
-    query = state["standalone_query"]
-    content = state["raw_answer"]
-    filename_base = query.replace(" ", "_")[:20]
-    
-    file_path = generate_pdf_report(
-        filename=f"{filename_base}_report",
-        title=query,
-        content=content
-    )
-    
-    if "Error:" in file_path:
-        return {"messages": [AIMessage(content=file_path)]}
-        
-    formatted_msg = format_as_markdown(
-        f"Here is your PDF report:\n{file_path}"
-    )
-    return {"messages": [AIMessage(content=formatted_msg)]}
-
-def node_email_report(state: AgentState) -> dict:
-    """Emails the raw answer as the body."""
-    logger.info("--- Node: node_email_report ---")
-    query = state["standalone_query"]
-    content = state["raw_answer"]
-    
-    # Simple email regex
-    email_match = re.search(r'[\w\.-]+@[\w\.-]+\.\w+', query)
-    if not email_match:
-        logger.warning("No email address found in query.")
-        return {"messages": [AIMessage(content="I'd be happy to email that, but I don't have an email address. Please ask again and include the email address.")]}
-        
-    to_email = email_match.group(0)
-    subject = f"Report: {query.split('email')[0].strip()}"
-    
-    status = send_email(
-        to_email=to_email,
-        subject=subject,
-        body=content
-    )
-    return {"messages": [AIMessage(content=status)]}
 
 # Conditional Edges
 def route_after_router(state: AgentState) -> str:
@@ -311,20 +202,12 @@ def get_langgraph_agent():
     workflow.add_node("retrieve_context", node_retrieve_context)
     workflow.add_node("generate_answer", node_generate_answer)
     workflow.add_node("chat", node_chat)
-    
-    # --- ADD NEW NODES ---
-    workflow.add_node("post_processor_router", node_post_processor_router)
     workflow.add_node("format_answer", node_format_answer)
-    workflow.add_node("save_as_docx", node_save_as_docx)
-    workflow.add_node("save_as_pptx", node_save_as_pptx)
-    workflow.add_node("save_as_pdf", node_save_as_pdf)
-    workflow.add_node("email_report", node_email_report)
-    # --- END NEW ---
 
     # Set Entry Point
     workflow.set_entry_point("generate_standalone_query")
     
-    # --- MODIFY EDGES ---
+    # Add Edges
     workflow.add_edge("generate_standalone_query", "agent_router")
     
     workflow.add_conditional_edges(
@@ -337,35 +220,12 @@ def get_langgraph_agent():
     )
     
     workflow.add_edge("retrieve_context", "generate_answer")
+    workflow.add_edge("generate_answer", "format_answer")
     
-    # OLD: workflow.add_edge("generate_answer", "format_answer")
-    # NEW: generate_answer now goes to the new router
-    workflow.add_edge("generate_answer", "post_processor_router")
-
-    # NEW: Add conditional edges from the new router
-    workflow.add_conditional_edges(
-        "post_processor_router",
-        lambda x: x["task_type"], # We just re-use the router's decision
-        {
-            "format_answer": "format_answer",
-            "email": "email_report",
-            "docx": "save_as_docx",
-            "pptx": "save_as_pptx",
-            "pdf": "save_as_pdf",
-        }
-    )
-    
-    # End points
     workflow.add_edge("chat", END)
     workflow.add_edge("format_answer", END)
-    workflow.add_edge("save_as_docx", END)
-    workflow.add_edge("save_as_pptx", END)
-    workflow.add_edge("save_as_pdf", END)
-    workflow.add_edge("email_report", END)
-    # --- END MODIFICATIONS ---
     
-    # 5. Compile the graph with memory
     checkpointer = MemorySaver()
-    logger.info("Agent compiled successfully with post-processing and checkpointer.")
+    logger.info("Agent compiled successfully with stateful context and checkpointer.")
     
     return workflow.compile(checkpointer=checkpointer)

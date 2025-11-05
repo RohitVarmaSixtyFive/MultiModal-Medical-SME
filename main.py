@@ -32,7 +32,6 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 static_images_dir = os.path.join(project_root, "data", "processed", "images")
-static_reports_dir = os.path.join(project_root, "data", "reports")
 
 app_state = {}
 
@@ -57,16 +56,6 @@ if os.path.exists(static_images_dir):
 else:
     logger.warning(f"Static images directory not found, skipping mount: {static_images_dir}")
 
-if os.path.exists(static_reports_dir):
-    app.mount(
-        "/static/reports",
-        StaticFiles(directory=static_reports_dir),
-        name="static_reports"
-    )
-    logger.info(f"Mounted static reports directory at: {static_reports_dir}")
-else:
-    logger.warning(f"Static reports directory not found, skipping mount: {static_reports_dir}")
-    
 class ChatResponse(BaseModel):
     response: str
 
@@ -78,6 +67,8 @@ async def chat(
 ):
     langgraph_agent = app_state["agent"]
     configurable = {"configurable": {"thread_id": session_id}}
+
+    image_base64 = None
     
     try:
         if image:
@@ -94,7 +85,7 @@ async def chat(
         
         # The input to ainvoke is a dictionary matching the AgentState
         # We are adding one new message to the list.
-        input_messages = {"messages": [user_message]}
+        input_messages = {"messages": [user_message], "image_base64": image_base64}
         
         final_state = await langgraph_agent.ainvoke(input_messages, configurable)
         
