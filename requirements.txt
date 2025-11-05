@@ -37,3 +37,4 @@ langchain
 langchain_core
 langchain-google-genai
 langchain-openai
+fpdf2
