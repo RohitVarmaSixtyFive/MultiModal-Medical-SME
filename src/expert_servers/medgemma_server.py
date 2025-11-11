@@ -72,6 +72,9 @@ async def generate_with_image(request: ImageQueryRequest):
                 {"type": "image", "image": image}
             ]}
         ]
+
+        logger.info(f"System Prompt : {system_content}", extra={"color": "cyan"})
+        logger.info(f"User Prompt : {request.prompt}", extra={"color": "green"})
         
         inputs = processor.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=True,
@@ -85,7 +88,10 @@ async def generate_with_image(request: ImageQueryRequest):
             generation = generation[0][input_len:]
 
         decoded_text = processor.decode(generation, skip_special_tokens=True)
-        logger.info("MedGemma image generation successful.")
+
+        logger.info(f"Model Output : {decoded_text.strip()}", extra={"color": "yellow"})
+
+        logger.info("MedGemma text generation with image successful.")
         return QueryResponse(response_text=decoded_text.strip())
 
     except Exception as e:
@@ -106,11 +112,16 @@ async def generate_text_only(request: TextQueryRequest):
         User Query: {request.prompt}
         """
 
+
         system_content = request.system_prompt or "You are an expert pathologist and medical assistant."
         messages = [
             {"role": "system", "content": [{"type": "text", "text": system_content}]},
             {"role": "user", "content": [{"type": "text", "text": prompt}]}
         ]
+
+        logger.info(f"System Prompt : {system_content}", extra={"color": "cyan"})
+        logger.info(f"User Prompt : {prompt}", extra={"color": "green"})
+    
         
         inputs = processor.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=True,
@@ -125,13 +136,8 @@ async def generate_text_only(request: TextQueryRequest):
 
         decoded_text = processor.decode(generation, skip_special_tokens=True)
 
-        print("---System Prompt---")
-        print(system_content)
-        print("---Query---")
-        print(request.prompt)
-        print("---Response---")
-        print(decoded_text.strip())
-        print("---------------")
+
+        logger.info(f"Model Output : {decoded_text.strip()}", extra={"color": "yellow"})
         
         logger.info("MedGemma text-only generation successful.")
         return QueryResponse(response_text=decoded_text.strip())

@@ -126,7 +126,8 @@ class RAGRetriever:
         embedding = self.embedder.encode(
             query,
             convert_to_numpy=True,
-            normalize_embeddings=True
+            normalize_embeddings=True,
+            show_progress_bar=False
         )
         return embedding.tolist()
 
@@ -228,7 +229,7 @@ class RAGRetriever:
         if not results:
             return []
             
-        logger.info(f"Reranking {len(results)} candidates with BGE-Reranker...")
+        # logger.info(f"Reranking {len(results)} candidates with BGE-Reranker...")
         
         pairs = [(query, hit.entity.get('content', '')) for hit in results if hit.entity.get('content')]
         
@@ -315,8 +316,8 @@ class RAGRetriever:
         Returns:
             A list of ContextItem objects containing the final, reranked, full context.
         """
-        logger.info(f"RAG Pipeline Started for query: '{query[:50]}...'")
-        logger.info(f"Searching collections: {collections_to_search}")
+        # logger.info(f"RAG Pipeline Started")
+        # logger.info(f"Searching collections: {collections_to_search}")
         
         # Embed query
         query_vector = self.embed_query(query)
@@ -330,8 +331,8 @@ class RAGRetriever:
         # Fetch full parent context
         final_context = self.fetch_full_context(reranked_hits)
         
-        logger.info(f"RAG Pipeline Finished. Returning {len(final_context)} contexts.")
-        logger.info(f"Total tokens in returned contexts: {sum(len(item.content.split()) for item in final_context)}")
+        # logger.info(f"RAG Pipeline Finished. Returning {len(final_context)} contexts.")
+        logger.info(f"Returning {len(final_context)} contexts. Total tokens = {sum(len(item.content.split()) for item in final_context)}")
         return final_context
     
     def retrieve_images(self, query: str) -> List[ImageContextItem]:

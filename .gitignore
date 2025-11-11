@@ -22,3 +22,4 @@ data/docstore
 .env
 testing/
 models/
+chat_sessions/

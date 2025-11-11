@@ -81,7 +81,9 @@ async def chat(
             ])
         else:
             logger.info(f"Processing text-only query for session: {session_id}")
-            user_message = HumanMessage(content=query)
+            user_message = HumanMessage(content=[
+                {"type": "text", "text": query},
+            ])
         
         # The input to ainvoke is a dictionary matching the AgentState
         # We are adding one new message to the list.
@@ -98,10 +100,6 @@ async def chat(
         if not response_text:
              logger.warning("Agent finished with no response text.")
              response_text = "I'm sorry, I encountered an issue and couldn't generate a response."
-
-        with open("chat_logs.md", "a") as log_file:
-            log_file.write(f"# User Query (Session: {session_id}):\n{query}\n\n"
-                           f"# Agent Response:\n{response_text}\n\n---\n\n")
 
         return ChatResponse(response=response_text)
 

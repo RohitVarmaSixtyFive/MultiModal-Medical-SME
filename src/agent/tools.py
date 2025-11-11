@@ -12,6 +12,8 @@ if project_root not in sys.path:
 
 from src.rag_pipeline.retriever import RAGRetriever, ContextItem, ImageContextItem
 from src.llm_core.models import FORMATTER_LLM, EXPERT_LLM, ROUTING_LLM
+from src.utils.email_sender import email_sender
+
 
 import logging
 try:
@@ -161,7 +163,50 @@ def generate_report(query: str, context: str, image_base64: Optional[str]) -> st
         return "Error: Could not generate report."
 
 @tool
-def format_as_markdown(raw_content: str) -> str:
+def diagnosis(query: str, context: str, image_base64: Optional[str]) -> str:
+    """
+    Provides a possible diagnosis based on the user's query.
+    Returns the raw, unformatted diagnosis.
+    """
+    logger.info("Tool 'diagnosis' called.")
+    system_prompt = """
+    You are an expert medical diagnostician. Based on the user's query and the provided context, suggest a possible diagnosis.
+    Use the information in the context. 
+    - If images are included, reference them precisely by their **given file paths** and ensure they are **accompanied by clear, explanatory text** describing their relevance and findings.
+    - Present the report in a **logical, professional format**. Use appropriate medical and scientific terminology, maintaining clarity and accuracy.
+    - If relevant, insert image references inline with supporting narrative, e.g.:  
+        *“As shown in image: `/images/chest_xray_01.png`, the right lower lobe demonstrates consolidation consistent with pneumonia.”*
+    - Do not use images that are irrelevant or unrelated to the report's content.
+    - Ensure factual accuracy and alignment with the provided context.
+    - Do not include any fabricated data, diagnoses, or conclusions.
+    
+    --- CONTEXT ---
+    {context}
+    --- END CONTEXT ---
+    """
+    if image_base64:
+        logger.info("Building multimodal prompt for tool.")
+        user_message = HumanMessage(content=[
+            {"type": "text", "text": query},
+            {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
+        ])
+    else:
+        user_message = HumanMessage(content=query)
+    
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", system_prompt),
+        user_message
+    ])
+    chain = prompt | EXPERT_LLM | StrOutputParser()
+    
+    try:
+        return chain.invoke({"query": query, "context": context, "image_base64": image_base64})
+    except Exception as e:
+        logger.error(f"Error in 'diagnosis' tool: {e}", exc_info=True)
+        return "Error: Could not provide a diagnosis."
+
+@tool
+def format_as_markdown(raw_content: str, query: str) -> str:
     """
     Takes raw, unstructured text and formats it into clean, user-friendly Markdown.
     """
@@ -174,9 +219,10 @@ def format_as_markdown(raw_content: str) -> str:
     prompt = ChatPromptTemplate.from_template(
         """
         You are an expert at formatting AI-generated text.
-        Clean up the following 'Raw Content' and format it as clear, easy-to-read Markdown.
+        Clean up the following 'Raw Content' and format it as clear, easy-to-read Markdown. The original query for the content is provided for context: {query}
+        Understand the content and format it appropriately for a human reader:
         Use headings, paragraphs, and bullet points where appropriate.
-        If you see image paths, format them as Markdown images ![Caption](path/to/image.png). Seamlessly merge them into the content where appropriate. Avoid keeping it at the end or as a separate section.
+        If you see image paths, format them as Markdown images ![Caption](path/to/image.png). Seamlessly merge them into the content where appropriate. Avoid keeping it at the end or as a separate section. For every image, provide a relevant caption describing the image.
         If the answer is very short, like an explaination or definition, format it as a concise paragraph without headings.
         For multiple correct options in quizzes, format them clearly line by line.
         --- RAW CONTENT ---
@@ -185,10 +231,62 @@ def format_as_markdown(raw_content: str) -> str:
     )
     chain = prompt | FORMATTER_LLM | StrOutputParser()
     try:
-        return chain.invoke({"raw_content": content_with_urls})
+        return chain.invoke({"raw_content": content_with_urls, "query": query})
     except Exception as e:
         logger.error(f"Error in 'format_as_markdown' tool: {e}", exc_info=True)
         return f"Error: Could not format content. Raw output: {content_with_urls}"
 
-generation_tools = [answer_medical_question, generate_quiz, generate_report]
+
+@tool
+def send_email_tool(query: str, content: str, recipient_email: str) -> str:
+    """
+    Send quiz or report via email to the specified recipient.
+    
+    Args:
+        query: The original user query
+        content: The quiz/report content to send (in markdown/HTML format)
+        recipient_email: Email address of the recipient
+        
+    Returns:
+        Confirmation message
+    """
+    logger.info(f"Sending email to {recipient_email}")
+    
+    # Convert markdown to HTML for better email formatting
+    subject = f"PathologyGPT: {query[:50]}..."
+    
+    # Simple markdown to HTML conversion (you can use a library like markdown2 for better conversion)
+    content = content.replace('\n', '<br>')
+    html_content = f"""
+    <html>
+    <body>
+        <h2>PathologyGPT Generated Content</h2>
+        <p><strong>Query:</strong> {query}</p>
+        <hr>
+        <div>
+            {content}
+        </div>
+        <hr>
+        <p><em>Generated by PathologyGPT</em></p>
+    </body>
+    </html>
+    """
+    
+    result = email_sender.send_email(
+        recipient_email=recipient_email,
+        subject=subject,
+        body=html_content,
+        body_type="html"
+    )
+    
+    if result["success"]:
+        return f"✓ Email sent successfully to {recipient_email}"
+    else:
+        return f"✗ Failed to send email: {result['message']}"
+
+
+
+generation_tools = [answer_medical_question, generate_quiz, generate_report, diagnosis, send_email_tool]
 all_tools = generation_tools + [format_as_markdown]
+
+# send_email_tool("Test Query", "This is a test email content.", "gaurav.alt29@gmail.com")  
