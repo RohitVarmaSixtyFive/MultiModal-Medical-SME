@@ -10,6 +10,7 @@ import json
 from typing import Optional, List
 from langchain_core.messages import HumanMessage
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 import dotenv
 
 dotenv.load_dotenv()
@@ -106,6 +107,31 @@ async def chat(
     except Exception as e:
         logger.error(f"Error in /chat endpoint: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"An internal server error occurred: {e}")
+    
+@app.get("/download/{filename}")
+async def download_file(filename: str):
+    """Download exported documents."""
+    file_path = os.path.join("data/exports", filename)
+    
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    
+    # Determine media type
+    if filename.endswith('.docx'):
+        media_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    elif filename.endswith('.pptx'):
+        media_type = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    elif filename.endswith('.pdf'):
+        media_type = 'application/pdf'
+    else:
+        media_type = 'application/octet-stream'
+    
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        filename=filename
+    )
+
 if __name__ == "__main__":
     print("Starting main FastAPI server on http://localhost:8080")
     uvicorn.run("main:app", host="0.0.0.0", port=8080, reload=False)

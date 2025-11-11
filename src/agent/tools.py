@@ -1,6 +1,8 @@
 import os
 import sys
 from typing import List, Dict, Literal, Optional
+import uuid
+from datetime import datetime
 from langchain.tools import tool
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
@@ -13,6 +15,7 @@ if project_root not in sys.path:
 from src.rag_pipeline.retriever import RAGRetriever, ContextItem, ImageContextItem
 from src.llm_core.models import FORMATTER_LLM, EXPERT_LLM, ROUTING_LLM
 from src.utils.email_sender import email_sender
+from src.utils.document_generator import document_generator
 
 
 import logging
@@ -284,9 +287,88 @@ def send_email_tool(query: str, content: str, recipient_email: str) -> str:
     else:
         return f"✗ Failed to send email: {result['message']}"
 
+@tool
+def export_to_docx(content: str, title: str = "PathologyGPT Report") -> str:
+    """
+    Export content to a DOCX document.
+    
+    Args:
+        content: Markdown-formatted content to export
+        title: Document title
+        
+    Returns:
+        File path of the generated document
+    """
+    logger.info("Tool 'export_to_docx' called.")
+    
+    try:
+        # Generate unique filename
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"pathology_report_{timestamp}.docx"
+        
+        filepath = document_generator.generate_docx(content, filename, title)
+        return f"✓ DOCX document created successfully: {filepath}"
+    
+    except Exception as e:
+        logger.error(f"Error exporting to DOCX: {e}", exc_info=True)
+        return f"✗ Failed to create DOCX document: {str(e)}"
 
+
+@tool
+def export_to_pptx(content: str, title: str = "PathologyGPT Presentation") -> str:
+    """
+    Export content to a PowerPoint presentation.
+    
+    Args:
+        content: Markdown-formatted content to export
+        title: Presentation title
+        
+    Returns:
+        File path of the generated presentation
+    """
+    logger.info("Tool 'export_to_pptx' called.")
+    
+    try:
+        # Generate unique filename
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"pathology_presentation_{timestamp}.pptx"
+        
+        filepath = document_generator.generate_pptx(content, filename, title)
+        return f"✓ PowerPoint presentation created successfully: {filepath}"
+    
+    except Exception as e:
+        logger.error(f"Error exporting to PPTX: {e}", exc_info=True)
+        return f"✗ Failed to create PowerPoint presentation: {str(e)}"
+
+
+@tool
+def export_to_pdf(content: str, title: str = "PathologyGPT Report") -> str:
+    """
+    Export content to a PDF document.
+    
+    Args:
+        content: Markdown-formatted content to export
+        title: Document title
+        
+    Returns:
+        File path of the generated document
+    """
+    logger.info("Tool 'export_to_pdf' called.")
+    
+    try:
+        # Generate unique filename
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"pathology_report_{timestamp}.pdf"
+        
+        filepath = document_generator.generate_pdf(content, filename, title)
+        return f"✓ PDF document created successfully: {filepath}"
+    
+    except Exception as e:
+        logger.error(f"Error exporting to PDF: {e}", exc_info=True)
+        return f"✗ Failed to create PDF document: {str(e)}"
 
 generation_tools = [answer_medical_question, generate_quiz, generate_report, diagnosis, send_email_tool]
-all_tools = generation_tools + [format_as_markdown]
+export_tools = [export_to_docx, export_to_pptx, export_to_pdf]
+all_tools = generation_tools + export_tools + [format_as_markdown]
 
 # send_email_tool("Test Query", "This is a test email content.", "gaurav.alt29@gmail.com")  

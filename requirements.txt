@@ -38,3 +38,5 @@ langchain_core
 langchain-google-genai
 langchain-openai
 fpdf2
+reportlab
+markdown2

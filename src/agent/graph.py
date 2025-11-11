@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 try:
     from src.llm_core.models import ROUTING_LLM
-    from src.agent.tools import retriever, generation_tools, format_as_markdown
+    from src.agent.tools import retriever, generation_tools, format_as_markdown, export_to_docx, export_to_pptx, export_to_pdf
+
 except ImportError as e:
     logger.critical(f"Failed to import agent modules: {e}", exc_info=True)
     sys.exit(1)
@@ -40,6 +41,9 @@ class AgentState(TypedDict):
     image_base64: Optional[str]
     recipient_email: Optional[str]  
     needs_email: bool  
+    export_format: Optional[str]
+    needs_export: bool
+    
 
 
 # NODE 1: Generate Standalone Query
@@ -79,11 +83,14 @@ def node_agent_router(state: AgentState) -> dict:
         """
         You are an expert dispatcher. Given a user query, analyze it and return a JSON object
         with three keys:
-        1. "task_type": string (one of "answer_medical_question", "generate_quiz", "generate_report", "diagnosis", or "chat")
+        1. "task_type": string (one of "answer_medical_question", "generate_quiz", "generate_report", "diagnosis", or "chat") indicating the type of task to perform. If the query is not related to the medical domain, choose "chat".
         2. "doc_scope": string (one of "textbooks", "case_studies", "both", or "none") indicating the source of documents to retrieve context from. Generally for reports and quizzes use "textbooks", for diagnosis use "case_studies", for general medical questions use "both", and for casual chat use "none".
         3. "fetch_images": boolean (true if the query would benifit from image context, false otherwise)
         4. "needs_email": boolean (true if user wants to send/email the content, false otherwise)
         5. "recipient_email": string or null (extract email address to whom the email has to be sent if mentioned , otherwise null)
+        6. "needs_export": boolean (true if user wants to export/download the content as a file, false otherwise)
+        7. "export_format": string or null (one of "docx", "pptx", "pdf" if export is requested, otherwise null)
+
 
 
         User Query: {standalone_query}
@@ -101,12 +108,16 @@ def node_agent_router(state: AgentState) -> dict:
             "context": f"Doc scope: {config.get('doc_scope', 'none')}",
             "image_context": "yes" if config.get("fetch_images", False) else "no",
             "needs_email": config.get("needs_email", False),
-            "recipient_email": config.get("recipient_email", None)
+            "recipient_email": config.get("recipient_email", None),
+            "needs_export": config.get("needs_export", False),
+            "export_format": config.get("export_format", None)
         }
     except Exception as e:
         logger.warning(f"Router failed: {e}. Defaulting to chat.")
         return {"task_type": "chat", "context": "Doc scope: none", "image_context": "no", "needs_email": False,
-            "recipient_email": None
+            "recipient_email": None,
+            "needs_export": False,
+            "export_format": None
                 }
 
 # NODE 3: Retrieve Context (Function Call, NOT a tool)
@@ -170,7 +181,7 @@ def node_generate_answer(state: AgentState) -> dict:
 def node_chat(state: AgentState) -> dict:
     logger.info("Node: chat", extra={"color": "yellow"})
     prompt = ChatPromptTemplate.from_messages([
-        ("system", "You are a helpful assistant. Respond to the user's chat message."),
+        ("system", "You are a helpful assistant. Respond to the user's chat message. Ignore any statements about sending emails or exporting to documents."),
         ("placeholder", "{chat_history}"),
         ("user", "{input}")
     ])
@@ -179,7 +190,7 @@ def node_chat(state: AgentState) -> dict:
         "chat_history": state["messages"][:-1],
         "input": state["messages"][-1].content
     })
-    return {"messages": [AIMessage(content=answer)]}
+    return {"messages": [AIMessage(content=answer)], "raw_answer": answer}
 
 # NODE 6: Format Answer (Tool Call)
 def node_format_answer(state: AgentState) -> dict:
@@ -188,10 +199,10 @@ def node_format_answer(state: AgentState) -> dict:
     
     try:
         formatted_answer = format_as_markdown.invoke({"raw_content": state["raw_answer"], "query": state["standalone_query"]})
-        return {"messages": [AIMessage(content=formatted_answer)]}
+        return {"messages": [AIMessage(content=formatted_answer)], "raw_answer": formatted_answer}
     except Exception as e:
         logger.error(f"Error in format_answer node: {e}", exc_info=True)
-        return {"messages": [AIMessage(content=state["raw_answer"])]}
+        return {"messages": [AIMessage(content=state["raw_answer"])], "raw_answer": state["raw_answer"]}
 
 # NODE 7: Send Email
 def node_send_email(state: AgentState) -> dict:
@@ -239,6 +250,58 @@ def node_send_email(state: AgentState) -> dict:
             "messages": [AIMessage(content=f"Error sending email: {str(e)}")]
         }
 
+# NODE 8: Export Document
+def node_export_document(state: AgentState) -> dict:
+    """Exports content to requested format."""
+    logger.info("Node: export_document", extra={"color": "yellow"})
+    
+    export_format = state.get("export_format")
+    
+    if not export_format:
+        return {
+            "messages": [AIMessage(content="No export format specified.")]
+        }
+    
+    # Map format to tool
+    export_tool_map = {
+        "docx": export_to_docx,
+        "pptx": export_to_pptx,
+        "pdf": export_to_pdf
+    }
+    
+    tool_function = export_tool_map.get(export_format.lower())
+    
+    if not tool_function:
+        return {
+            "messages": [AIMessage(content=f"Unsupported export format: {export_format}")]
+        }
+    
+    try:
+        # Get the formatted answer from messages
+        formatted_content = state["messages"][-1].content if state["messages"] else state.get("raw_answer", "")
+        
+        # Extract title from query
+        title = state["standalone_query"][:50] + "..." if len(state["standalone_query"]) > 50 else state["standalone_query"]
+        
+        result = tool_function.invoke({
+            "content": formatted_content,
+            "title": title
+        })
+        
+        # Append export confirmation to the answer
+        current_answer = state["messages"][-1].content if state["messages"] else ""
+        updated_answer = f"{current_answer}\n\n---\n\n{result}"
+        
+        return {
+            "messages": [AIMessage(content=updated_answer)]
+        }
+        
+    except Exception as e:
+        logger.error(f"Error exporting document: {e}", exc_info=True)
+        return {
+            "messages": [AIMessage(content=f"Error exporting document: {str(e)}")]
+        }
+    
 # Conditional Edges
 def route_after_router(state: AgentState) -> str:
     """Decides where to go after the main router."""
@@ -253,7 +316,15 @@ def route_after_generation(state: AgentState) -> str:
     return "format_answer"
 
 def route_after_format(state: AgentState) -> str:
-    """Decides if email should be sent after formatting."""
+    """Decides next step after formatting."""
+    if state.get("needs_export", False):
+        return "export_document"
+    elif state.get("needs_email", False):
+        return "send_email"
+    return END
+
+def route_after_export(state: AgentState) -> str:
+    """Decides if email should be sent after export."""
     if state.get("needs_email", False):
         return "send_email"
     return END
@@ -269,6 +340,7 @@ def get_langgraph_agent():
     workflow.add_node("chat", node_chat)
     workflow.add_node("format_answer", node_format_answer)
     workflow.add_node("send_email", node_send_email)  
+    workflow.add_node("export_document", node_export_document)
 
     # Set Entry Point
     workflow.set_entry_point("generate_standalone_query")
@@ -289,15 +361,35 @@ def get_langgraph_agent():
     workflow.add_edge("generate_answer", "format_answer")
 
     workflow.add_conditional_edges(
+        "chat",
+        route_after_format,
+        {
+            "export_document": "export_document",
+            "send_email": "send_email",
+            END: END
+        }
+    )
+
+    workflow.add_conditional_edges(
         "format_answer",
         route_after_format,
+        {
+            "export_document": "export_document",
+            "send_email": "send_email",
+            END: END
+        }
+    )
+    
+    workflow.add_conditional_edges(
+        "export_document",
+        route_after_export,
         {
             "send_email": "send_email",
             END: END
         }
     )
     
-    workflow.add_edge("chat", END)
+    # workflow.add_edge("chat", END)
     # workflow.add_edge("format_answer", END)
     workflow.add_edge("send_email", END)
     
