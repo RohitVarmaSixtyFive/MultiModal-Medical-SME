@@ -1,6 +1,8 @@
 import os
 import sys
 import json
+import re
+from datetime import datetime
 from typing import TypedDict, List, Literal, Annotated, Optional
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
@@ -18,18 +20,28 @@ if project_root not in sys.path:
 import logging
 try:
     from src.utils import logger
+    from src.utils.email_sender import _generate_email_template, email_sender
 except ImportError:
     print("Error: Logger utility not found.")
     sys.exit(1)
 logger = logging.getLogger(__name__)
 
 try:
-    from src.llm_core.models import ROUTING_LLM
-    from src.agent.tools import retriever, generation_tools, format_as_markdown, export_to_docx, export_to_pptx, export_to_pdf
+    from src.llm_core.models import (
+        QUERY_GEN_LLM,
+        ROUTING_LLM,           
+        CHAT_LLM,
+        REASONING_LLM,
+        FORMATTER_LLM,
+    )
+    from src.agent.tools import retriever, generation_tools, export_to_docx, export_to_pptx, export_to_pdf
 
 except ImportError as e:
     logger.critical(f"Failed to import agent modules: {e}", exc_info=True)
     sys.exit(1)
+
+tool_map = {tool.name: tool for tool in generation_tools}
+export_output_dir = "data/exports"
 
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
@@ -43,35 +55,30 @@ class AgentState(TypedDict):
     needs_email: bool  
     export_format: Optional[str]
     needs_export: bool
+    needs_reasoning: bool 
+    explanation_depth: Optional[str]
+    title: str
+    export_filename: Optional[str]
     
-
-
 # NODE 1: Generate Standalone Query
 def node_generate_standalone_query(state: AgentState) -> dict:
     logger.info("Node: generate_standalone_query", extra={"color": "yellow"})
     query = state["messages"][-1].content[0]['text']
     history = state["messages"][:-1]
-    
-    # Keep history as a list (empty or with messages)
-    # if not history:
-    #     history = "No previous conversation."
 
     rephrase_prompt = ChatPromptTemplate.from_messages([
         ("placeholder", "{chat_history}"),
         ("user", "{input}"),
-        ("user", "Given the above conversation, generate a search query to look up in order to get information relevant to the conversation. Just return the query, what is relevant and what is asked, nothing extra. Ignore references to attached images. Just assume that images are present where mentioned.")
+        ("user", "You are a conversation-aware assistant. Do not bother answering the question. Only rewrite the user's current query into an improved, fully-contextualized version. This rewritten query must fill in missing references by pulling the needed details from the history, resolve pronouns, vague references, “this”, “that”, “the code above”, etc. Do not change the user's intent. Do not exceed 50 words. If the query is already clear and self-contained, return it as is. If the prompt references images, just assume that the images are included."),
     ])
-    chain = rephrase_prompt | ROUTING_LLM | StrOutputParser()
+    chain = rephrase_prompt | QUERY_GEN_LLM | StrOutputParser()
     standalone_query = chain.invoke({
         "input": query,
         "chat_history": history
     })
 
-    # standalone_query = f"Previous conversation: {standalone_query[0]['text']}, focusing on the most recent question: {query}"
-    # logger.info(f"Standalone query: {standalone_query[0]['text']}")
-
-    standalone_query = f"Previous conversation: {standalone_query}, focusing on the most recent question: {query}"
-    logger.info(f"Standalone query: {standalone_query}")
+    logger.info(f"Standalone query", extra={"color": "cyan"})
+    logger.info(standalone_query, extra={"color": "cyan"})
     return {"standalone_query": standalone_query}
 
 # NODE 2: Router (Decides task and retrieval)
@@ -82,27 +89,56 @@ def node_agent_router(state: AgentState) -> dict:
     prompt = ChatPromptTemplate.from_template(
         """
         You are an expert dispatcher. Given a user query, analyze it and return a JSON object
-        with three keys:
-        1. "task_type": string (one of "answer_medical_question", "generate_quiz", "generate_report", "diagnosis", or "chat") indicating the type of task to perform. If the query is not related to the medical domain, choose "chat".
-        2. "doc_scope": string (one of "textbooks", "case_studies", "both", or "none") indicating the source of documents to retrieve context from. Generally for reports and quizzes use "textbooks", for diagnosis use "case_studies", for general medical questions use "both", and for casual chat use "none".
-        3. "fetch_images": boolean (true if the query would benifit from image context, false otherwise)
-        4. "needs_email": boolean (true if user wants to send/email the content, false otherwise)
-        5. "recipient_email": string or null (extract email address to whom the email has to be sent if mentioned , otherwise null)
-        6. "needs_export": boolean (true if user wants to export/download the content as a file, false otherwise)
-        7. "export_format": string or null (one of "docx", "pptx", "pdf" if export is requested, otherwise null)
-
-
+        with the following keys:
+        
+        1. "task_type": string (one of "answer_medical_question", "generate_quiz", "generate_report", "diagnosis", or "chat")
+           - Use "chat" if the query is not medical/pathology related
+        
+        2. "doc_scope": string (one of "textbooks", "case_studies", "both", or "none")
+           - "textbooks" for reports and quizzes
+           - "case_studies" for diagnosis
+           - "both" for general medical questions
+           - "none" for casual chat
+        
+        3. "fetch_images": boolean (true if images would enhance understanding or explicitly asked in the query, false otherwise)
+        
+        4. "needs_email": boolean (true if user mentions sending, emailing, or sharing via email)
+        
+        5. "recipient_email": string or null
+           - Extract email address if explicitly mentioned (e.g., "send to john@example.com")
+           - Return null if no email address provided
+           - Common patterns: "send to [email]", "email it to [email]", "share with [email]"
+        
+        6. "needs_export": boolean (true if user wants to download, export, or save as file)
+        
+        7. "export_format": string or null (one of "docx", "pptx", "pdf" if export requested, otherwise null)
+           - Default to "pdf" if export requested but format not specified
+           - Use pptx for presentations, docx for documents, pdf for general use
+        
+        8. "needs_reasoning": boolean
+           - true for complex queries requiring step-by-step analysis
+           - true for "explain why", "how does", mechanistic questions
+           - false for simple definitions or factual queries
+        
+        9. "explanation_depth": string (one of "simple", "detailed", or "technical")
+           - "simple": default for most medical queries (balance of clarity and accuracy)
+           - "detailed": when the query specifically asks for detailed answer
+           - "technical": for professional/research queries, or when user asks for "technical details"
+        
+        10. "title": string (a concise title for the content, max 5 words)
 
         User Query: {standalone_query}
         
-        JSON:
+        Return ONLY valid JSON (no markdown, no extra text):
         """
     )
+    
     chain = prompt | ROUTING_LLM | JsonOutputParser()
     
     try:
         config = chain.invoke({"standalone_query": state["standalone_query"]})
-        logger.info(f"Router config: {config}")
+        logger.info(f"Router config", extra={"color": "cyan"})
+        logger.info(json.dumps(config, indent=2), extra={"color": "cyan"})
         return {
             "task_type": config.get("task_type", "chat"),
             "context": f"Doc scope: {config.get('doc_scope', 'none')}",
@@ -110,21 +146,27 @@ def node_agent_router(state: AgentState) -> dict:
             "needs_email": config.get("needs_email", False),
             "recipient_email": config.get("recipient_email", None),
             "needs_export": config.get("needs_export", False),
-            "export_format": config.get("export_format", None)
+            "export_format": config.get("export_format", None),
+            "needs_reasoning": config.get("needs_reasoning", False),
+            "explanation_depth": config.get("explanation_depth", "detailed"),
+            "title": config.get("title", "Untitled")
         }
     except Exception as e:
         logger.warning(f"Router failed: {e}. Defaulting to chat.")
         return {"task_type": "chat", "context": "Doc scope: none", "image_context": "no", "needs_email": False,
             "recipient_email": None,
             "needs_export": False,
-            "export_format": None
+            "export_format": None,
+            "needs_reasoning": False,
+            "explanation_depth": "simple",
+            "title": "Untitled"
                 }
 
 # NODE 3: Retrieve Context (Function Call, NOT a tool)
 def node_retrieve_context(state: AgentState) -> dict:
     """Retrieves text and images based on the state."""
     logger.info("Node: retrieve_context", extra={"color": "yellow"})
-    query = state["standalone_query"]
+    standalone_query = state["standalone_query"]
     doc_scope = state["context"].replace("Doc scope: ", "") 
     fetch_images = state["image_context"] == "yes"
     if state.get("image_base64", None):
@@ -132,6 +174,16 @@ def node_retrieve_context(state: AgentState) -> dict:
     
     final_context = ""
     
+    # generate query for rag by aking query gen llm
+    gen_rag_query_prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are an expert query generator for information retrieval. Given a user query, generate an optimized search query that captures the key concepts and terms needed to retrieve relevant documents and images from a medical knowledge base. Focus on clarity and specificity. Only output the search string and nothing extra."),
+        ("user", "{input}")
+    ])
+    chain = gen_rag_query_prompt | QUERY_GEN_LLM | StrOutputParser()
+    query = chain.invoke({"input": standalone_query})
+
+    logger.info(f"RAG retrieval query: {query}")
+
     if doc_scope != "none":
         logger.info(f"Retrieving context from '{doc_scope}'")
         context_items = retriever.retrieve(query, collections_to_search=doc_scope)
@@ -153,9 +205,82 @@ def node_retrieve_context(state: AgentState) -> dict:
         
     return {"context": final_context}
 
-# NODE 4: Generation Tool Node (Runs the chosen tool)
-tool_map = {tool.name: tool for tool in generation_tools}
+# NODE 3.5: Multi-Step Reasoning (New - Insert after retrieve_context)
+def node_multi_step_reasoning(state: AgentState) -> dict:
+    """
+    Performs multi-step reasoning for complex queries.
+    Breaks down the problem and builds understanding progressively using Chain of Thought.
+    """
+    logger.info("Node: multi_step_reasoning", extra={"color": "yellow"})
+    
+    query = state["standalone_query"]
+    context = state.get("context", "")
+    explanation_depth = state.get("explanation_depth", "detailed")
+    
+    # Adaptive reasoning prompt based on explanation depth
+    depth_instructions = {
+        "simple": """
+        Break down the answer into simple, easy-to-understand steps.
+        Use analogies and everyday language where possible.
+        Avoid technical jargon unless absolutely necessary.
+        """,
+        "detailed": """
+        Provide a balanced explanation with both conceptual understanding and technical details.
+        Use medical terminology but explain it clearly.
+        Include both the 'what' and the 'why'.
+        """,
+        "technical": """
+        Provide a rigorous, step-by-step analysis using precise medical and scientific terminology.
+        Include mechanisms, pathways, and detailed explanations.
+        Reference specific evidence from the context.
+        """
+    }
+    
+    reasoning_prompt = ChatPromptTemplate.from_messages([
+        ("system", f"""You are an expert pathologist with exceptional analytical and teaching skills.
+        Your task is to break down the query into a clear, logical reasoning process.
+        Do not include any instructions about formatting, output style, document generation, or emailing. Just provide the reasoning steps. The steps should build progressively toward answering the query. Do not provide final answer. Use a maximum of 10 steps. If no context is available, rely on your own knowledge to generate the reasoning plan.
 
+        Explanation Level: {explanation_depth}
+        {depth_instructions.get(explanation_depth, depth_instructions["detailed"])}
+
+        Use a Chain of Thought approach:
+        1. **Understand the Question**: Rephrase what is being asked in clear terms
+        2. **Identify Key Concepts**: List the main concepts or factors involved
+        3. **Analyze Each Component**: Examine each concept or factor step-by-step
+        4. **Connect the Dots**: Show how the pieces relate to each other logically
+        5. **Synthesize**: Build toward the complete answer progressively
+
+        Available Context:
+        {context}
+
+        Format your response with clear step headers and explanations.
+        """),
+                ("user", "Query: {query}\n\nProvide your step-by-step reasoning:")
+            ])
+    
+    chain = reasoning_prompt | REASONING_LLM | StrOutputParser()
+    
+    try:
+        reasoning_output = chain.invoke({
+            "query": query,
+            "context": context
+        })
+    
+        logger.info("Generated reasoning steps", extra={"color": "cyan"})
+        logger.info(reasoning_output, extra={"color": "cyan"})
+        enhanced_context = f"{context}\n\n--- REASONING PROCESS ---\n{reasoning_output}\n"
+        return {
+            "context": enhanced_context
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in multi-step reasoning: {e}", exc_info=True)
+        return {
+            "context": state.get("context", "")
+        }
+
+# NODE 4: Generation Tool Node (Runs the chosen tool)
 def node_generate_answer(state: AgentState) -> dict:
     """Executes the generation tool chosen by the router."""
     logger.info("Node: generate_answer", extra={"color": "yellow"})
@@ -172,6 +297,8 @@ def node_generate_answer(state: AgentState) -> dict:
     
     try:
         raw_answer = tool_function.invoke({"query": query, "context": context, "image_base64": image_base64})
+        with open("raw_ans_debug.md", "w") as f:
+            f.write(raw_answer)
         return {"raw_answer": raw_answer}
     except Exception as e:
         logger.error(f"Error executing generation tool {task_type}: {e}", exc_info=True)
@@ -182,73 +309,110 @@ def node_chat(state: AgentState) -> dict:
     logger.info("Node: chat", extra={"color": "yellow"})
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are a helpful assistant. Respond to the user's chat message. Ignore any statements about sending emails or exporting to documents."),
-        ("placeholder", "{chat_history}"),
         ("user", "{input}")
     ])
-    chain = prompt | ROUTING_LLM | StrOutputParser()
+    chain = prompt | CHAT_LLM | StrOutputParser()
     answer = chain.invoke({
-        "chat_history": state["messages"][:-1],
-        "input": state["messages"][-1].content
+        "input": state["standalone_query"]
     })
-    return {"messages": [AIMessage(content=answer)], "raw_answer": answer}
+    return {"raw_answer": answer}
 
 # NODE 6: Format Answer (Tool Call)
 def node_format_answer(state: AgentState) -> dict:
-    """Formats the raw answer from the generation node."""
+    """Formats raw answer into clean markdown, incorporating reasoning if available."""
     logger.info("Node: format_answer", extra={"color": "yellow"})
     
+    raw_answer = state.get("raw_answer", "No answer generated.")
+    query = state["standalone_query"]
+    explanation_depth = state.get("explanation_depth", "detailed")
+    
+    # formatting instructions based on explanation depth
+    depth_format_instructions = {
+        "simple": """
+        - Use simple, clear language
+        - Break down complex terms with simple explanations
+        - Use bullet points and short paragraphs
+        - Include "In simple terms:" sections where helpful
+        - Avoid dense medical jargon
+        """,
+        "detailed": """
+        - Balance technical accuracy with accessibility
+        - Use proper medical terminology but explain key terms
+        - Use structured sections with clear headings
+        - Include both conceptual and mechanistic explanations
+        - Integrate images where they add clarity
+        """,
+        "technical": """
+        - Use precise medical and scientific terminology
+        - Include detailed mechanisms and pathways
+        - Reference specific evidence and context
+        - Use technical images with detailed captions
+        - Maintain professional medical report standards
+        """
+    }
+    
+    
+    system_prompt = f"""You are an expert at formatting medical and pathology content.
+        Explanation Level: {explanation_depth}
+
+        Formatting Guidelines:
+        {depth_format_instructions.get(explanation_depth, depth_format_instructions["detailed"])}
+
+        Your task:
+        - Format the raw answer into clean, well-structured Markdown
+        - Use appropriate headings (##, ###) for sections
+        - Format image paths as Markdown: ![Caption](path)\\nFigure Description.
+        - Do not change the image paths, only format them correctly.
+        - Provide meaningful captions for all images
+        - Ensure that there is a line after each image before continuing text.
+        - Ensure logical flow and readability
+        - For multiple choice questions, use bullet points or numbered lists as appropriate.
+
+        Original Query (for context): {query}
+
+        Raw Answer to Format:
+        ---
+        {raw_answer}
+        ---
+
+        Return only the formatted markdown content.
+    """
+    
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "{system_message}"),
+        ("user", "Please format the content as instructed.")
+    ])
+    
+    chain = prompt | FORMATTER_LLM | StrOutputParser()
+    
     try:
-        formatted_answer = format_as_markdown.invoke({"raw_content": state["raw_answer"], "query": state["standalone_query"]})
-        return {"messages": [AIMessage(content=formatted_answer)], "raw_answer": formatted_answer}
+        formatted_answer = chain.invoke({
+            "system_message": system_prompt
+        })
+
+        formatted_answer = re.sub(
+            r'(!\[.*?\]\(.*?\))\n*',
+            r'\1\n\n',
+            formatted_answer
+        )
+        
+        formatted_answer = re.sub(
+            r'(?:[^\s()\[\]]*?/)?data/processed/images/',
+            "http://localhost:8080/static/images/",
+            formatted_answer
+        )
+        
+        logger.info("Answer formatted successfully.")
+        return {
+            "messages": [AIMessage(content=formatted_answer)], "raw_answer": formatted_answer
+        }
+        
     except Exception as e:
         logger.error(f"Error in format_answer node: {e}", exc_info=True)
-        return {"messages": [AIMessage(content=state["raw_answer"])], "raw_answer": state["raw_answer"]}
+        return {
+            "messages": [AIMessage(content=f"Error formatting answer: {raw_answer}")], "raw_answer": raw_answer
+        }
 
-# NODE 7: Send Email
-def node_send_email(state: AgentState) -> dict:
-    """Sends email if needed."""
-    logger.info("Node: send_email", extra={"color": "yellow"})
-    
-    recipient_email = state.get("recipient_email")
-    
-    # If no email provided, ask user to provide it
-    if not recipient_email:
-        return {
-            "messages": [AIMessage(content="Please provide the recipient's email address to send the content.")]
-        }
-    
-    # Validate email format (basic)
-    if "@" not in recipient_email or "." not in recipient_email:
-        return {
-            "messages": [AIMessage(content=f"Invalid email address: {recipient_email}")]
-        }
-    
-    tool_function = tool_map.get("send_email_tool")
-    if not tool_function:
-        return {
-            "messages": [AIMessage(content="Email functionality is not available.")]
-        }
-    
-    try:
-        result = tool_function.invoke({
-            "query": state["standalone_query"],
-            "content": state["raw_answer"],
-            "recipient_email": recipient_email
-        })
-        
-        # Append email confirmation to the formatted answer
-        current_answer = state["messages"][-1].content if state["messages"] else ""
-        updated_answer = f"{current_answer}\n\n---\n\n{result}"
-        
-        return {
-            "messages": [AIMessage(content=updated_answer)]
-        }
-        
-    except Exception as e:
-        logger.error(f"Error sending email: {e}", exc_info=True)
-        return {
-            "messages": [AIMessage(content=f"Error sending email: {str(e)}")]
-        }
 
 # NODE 8: Export Document
 def node_export_document(state: AgentState) -> dict:
@@ -281,11 +445,14 @@ def node_export_document(state: AgentState) -> dict:
         formatted_content = state["messages"][-1].content if state["messages"] else state.get("raw_answer", "")
         
         # Extract title from query
-        title = state["standalone_query"][:50] + "..." if len(state["standalone_query"]) > 50 else state["standalone_query"]
+        title = state["title"]
+        filename = title.lower().replace(" ", "_") + "_" + datetime.now().strftime("%Y%m%d%H%M%S") +f".{export_format.lower()}"
         
         result = tool_function.invoke({
-            "content": formatted_content,
-            "title": title
+            "title": title,
+            "query": state["standalone_query"],
+            "answer": formatted_content,
+            "filename": filename
         })
         
         # Append export confirmation to the answer
@@ -293,29 +460,106 @@ def node_export_document(state: AgentState) -> dict:
         updated_answer = f"{current_answer}\n\n---\n\n{result}"
         
         return {
-            "messages": [AIMessage(content=updated_answer)]
+            "messages": [AIMessage(content=updated_answer)],
+            "export_filename": filename
         }
         
     except Exception as e:
         logger.error(f"Error exporting document: {e}", exc_info=True)
         return {
-            "messages": [AIMessage(content=f"Error exporting document: {str(e)}")]
+            "messages": [AIMessage(content=f"Error exporting document: {str(e)}")],
+            "export_filename": None
+        }
+
+# NODE 7: Send Email
+def node_send_email(state: AgentState) -> dict:
+    """Sends email with optional file attachment if export is also requested."""
+    logger.info("Node: send_email", extra={"color": "yellow"})
+    
+    recipient_email = state.get("recipient_email")
+    content = state.get("raw_answer", "")
+    export_format = state.get("export_format")
+    needs_export = state.get("needs_export", False)
+    task_type = state.get("task_type", "answer_medical_question")
+    query = state.get("standalone_query", "your request")
+    
+    # If no email provided, ask user to provide it
+    if not recipient_email:
+        return {
+            "messages": [AIMessage(content="Please provide the recipient's email address to send the content.")]
         }
     
+    # Validate email format (basic)
+    if "@" not in recipient_email or "." not in recipient_email:
+        return {
+            "messages": [AIMessage(content=f"Invalid email address: {recipient_email}")]
+        }
+    
+    try:
+        # Generate attachment if both email and export are requested
+        attachment_path = None
+        if needs_export and export_format:
+            attachment_path = os.path.join(export_output_dir, state.get("export_filename", ""))
+        
+        # Generate professional email content
+        subject, html_body = _generate_email_template(
+            task_type=task_type,
+            content=content,
+            has_attachment=attachment_path is not None,
+            export_format=export_format,
+            title=state.get("title", "Untitled")
+        )
+        
+        # Send email
+        result = email_sender.send_email(
+            recipient_email=recipient_email,
+            subject=subject,
+            body=html_body,
+            body_type="html",
+            attachment_path=attachment_path
+        )
+        
+        if result["success"]:
+            # Append confirmation to the formatted answer
+            current_answer = state["messages"][-1].content if state["messages"] else content
+            if attachment_path:
+                confirmation = f"\n\n---\n\n✓ Email sent to {recipient_email} with {export_format.upper()} attachment!"
+            else:
+                confirmation = f"\n\n---\n\n✓ Email sent to {recipient_email}!"
+            
+            updated_answer = f"{current_answer}{confirmation}"
+            
+            return {
+                "messages": [AIMessage(content=updated_answer)]
+            }
+        else:
+            return {
+                "messages": [AIMessage(content=f"{result['message']}")]
+            }
+        
+    except Exception as e:
+        logger.error(f"Error in send_email node: {e}", exc_info=True)
+        return {
+            "messages": [AIMessage(content=f"✗ Error sending email: {str(e)}")]
+        }
+
+
 # Conditional Edges
-def route_after_router(state: AgentState) -> str:
+def check_rag_needed(state: AgentState) -> str:
     """Decides where to go after the main router."""
     if state["task_type"] == "chat":
         return "chat"
     return "retrieve_context"
 
-def route_after_generation(state: AgentState) -> str:
-    """Decides if formatting is needed."""
-    if state["task_type"] == "chat":
-        return END
-    return "format_answer"
+def check_reasoning_needed(state: AgentState) -> str:
+    """Decides if multi-step reasoning is needed before generation."""
+    if state.get("needs_reasoning", False) and state.get("image_base64", None) is None:
+        logger.info("Routing to multi_step_reasoning")
+        return "multi_step_reasoning"
+    logger.info("Routing directly to generate_answer")
+    return "generate_answer"
 
-def route_after_format(state: AgentState) -> str:
+def check_export_needed(state: AgentState) -> str:
     """Decides next step after formatting."""
     if state.get("needs_export", False):
         return "export_document"
@@ -323,8 +567,9 @@ def route_after_format(state: AgentState) -> str:
         return "send_email"
     return END
 
-def route_after_export(state: AgentState) -> str:
-    """Decides if email should be sent after export."""
+def check_email_needed(state: AgentState) -> str:
+    """Decides next step after formatting."""
+    # Priority: email (which will handle export as attachment if needed)
     if state.get("needs_email", False):
         return "send_email"
     return END
@@ -335,7 +580,8 @@ def get_langgraph_agent():
     # Add nodes
     workflow.add_node("generate_standalone_query", node_generate_standalone_query)
     workflow.add_node("agent_router", node_agent_router)
-    workflow.add_node("retrieve_context", node_retrieve_context)
+    workflow.add_node("retrieve_context", node_retrieve_context),
+    workflow.add_node("multi_step_reasoning", node_multi_step_reasoning)
     workflow.add_node("generate_answer", node_generate_answer)
     workflow.add_node("chat", node_chat)
     workflow.add_node("format_answer", node_format_answer)
@@ -350,19 +596,30 @@ def get_langgraph_agent():
     
     workflow.add_conditional_edges(
         "agent_router",
-        route_after_router,
+        check_rag_needed,
         {
             "chat": "chat",
             "retrieve_context": "retrieve_context"
         }
     )
-    
-    workflow.add_edge("retrieve_context", "generate_answer")
+
+    workflow.add_edge("chat", "format_answer")
+
+    workflow.add_conditional_edges(
+        "retrieve_context",
+        check_reasoning_needed,
+        {
+            "multi_step_reasoning": "multi_step_reasoning",
+            "generate_answer": "generate_answer"
+        }
+    )
+
+    workflow.add_edge("multi_step_reasoning", "generate_answer")
     workflow.add_edge("generate_answer", "format_answer")
 
     workflow.add_conditional_edges(
-        "chat",
-        route_after_format,
+        "format_answer",
+        check_export_needed,
         {
             "export_document": "export_document",
             "send_email": "send_email",
@@ -371,29 +628,18 @@ def get_langgraph_agent():
     )
 
     workflow.add_conditional_edges(
-        "format_answer",
-        route_after_format,
-        {
-            "export_document": "export_document",
-            "send_email": "send_email",
-            END: END
-        }
-    )
-    
-    workflow.add_conditional_edges(
         "export_document",
-        route_after_export,
+        check_email_needed,
         {
             "send_email": "send_email",
             END: END
         }
     )
-    
-    # workflow.add_edge("chat", END)
-    # workflow.add_edge("format_answer", END)
+
     workflow.add_edge("send_email", END)
     
     checkpointer = MemorySaver()
     logger.info("Agent compiled successfully with stateful context and checkpointer.")
     
     return workflow.compile(checkpointer=checkpointer)
+    

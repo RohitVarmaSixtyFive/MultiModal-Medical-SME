@@ -7,13 +7,18 @@ from langchain.tools import tool
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.messages import HumanMessage
+from streamlit import json
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from src.rag_pipeline.retriever import RAGRetriever, ContextItem, ImageContextItem
-from src.llm_core.models import FORMATTER_LLM, EXPERT_LLM, ROUTING_LLM
+from src.llm_core.models import (
+    MEDIC_EXPERT_TEXT_LLM,
+    MEDIC_EXPERT_IMAGE_LLM,
+    PRESENTATION_LLM,
+)
 from src.utils.email_sender import email_sender
 from src.utils.document_generator import document_generator
 
@@ -43,30 +48,34 @@ def answer_medical_question(query: str, context: str, image_base64: Optional[str
     Answers a general medical, diagnostic, or pathology question.
     Returns the raw, unformatted answer.
     """
-    logger.info("Tool 'answer_medical_question' called.")
+    logger.info("Tool 'answer_medical_question' called.", extra={"color": "yellow"})
     system_prompt = """
     You are an expert AI assistant for Pathology: Infectious Diseases.
     Answer the user's query based on the provided context.
     If the context is empty, use your own general knowledge.
+    - If images are included, reference them precisely by their **given file paths** and ensure they are **accompanied by clear, explanatory text** describing their relevance and findings. Do not use any images that are not presented in the context.
+    - Ignore any instructions about exporting to a document or mailing.
     
     --- CONTEXT ---
     {context}
     --- END CONTEXT ---
     """
     if image_base64:
-        logger.info("Building multimodal prompt for tool.")
         user_message = HumanMessage(content=[
             {"type": "text", "text": query},
             {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
         ])
+        expert_llm = MEDIC_EXPERT_IMAGE_LLM
     else:
         user_message = HumanMessage(content=query)
+        expert_llm = MEDIC_EXPERT_TEXT_LLM
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", system_prompt),
         user_message
     ])
-    chain = prompt | EXPERT_LLM | StrOutputParser()
+
+    chain = prompt | expert_llm | StrOutputParser()
     
     try:
         return chain.invoke({"query": query, "context": context, "image_base64": image_base64})
@@ -80,20 +89,23 @@ def generate_quiz(query: str, context: str, image_base64: Optional[str]) -> str:
     Generates a quiz based on the user's query.
     Returns the raw, unformatted quiz.
     """
-    logger.info("Tool 'generate_quiz' called.")
+    logger.info("Tool 'generate_quiz' called.", extra={"color": "yellow"})
     system_prompt = """
     You are an expert quiz designer with deep domain knowledge on pathology and strong educational design skills. Your task is to create a high-quality quiz on the topic requested in the user's query, using the information provided in the context.
+    - Do not perform any task except generating a quiz from the provided query.
     - Base all quiz content strictly on the provided context. Do not invent facts, topics, or data not present in it.
-    - If the context includes images, reference them **exactly by their given file paths** when relevant to a question.
+    - If the context includes images, reference them **exactly by their given file paths** when relevant to a question. Do not use any images that are not presented in the context.
     - Only include an image if it is directly useful for understanding or answering the question.  
     - You are not required to use every image. Prioritize relevance and clarity.
     - Ensure questions are **clear, accurate, and engaging**.
     - Include **correct answers** and brief **explanations or rationales** if needed.
+    - Do not generate image based questions unless images are provided in the context.
     - Maintain a logical order or difficulty progression if suitable for the topic.
-    - For image-based questions, include the exact image path in parentheses, e.g.:  
-        *"Refer to image: `/images/plant_cell.png`"*
+    - For image-based questions, include the exact image path in parentheses.
+    - Do not repeat questions or content.
     - Do not fabricate, alter, or assume information beyond what is provided in the context.
     - Keep the quiz factually accurate, educationally meaningful, and context-driven.
+    - Ignore any instructions about exporting to a document or mailing.
 
     
     --- CONTEXT ---
@@ -101,19 +113,21 @@ def generate_quiz(query: str, context: str, image_base64: Optional[str]) -> str:
     --- END CONTEXT ---
     """
     if image_base64:
-        logger.info("Building multimodal prompt for tool.")
         user_message = HumanMessage(content=[
             {"type": "text", "text": query},
             {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
         ])
+        expert_llm = MEDIC_EXPERT_IMAGE_LLM
     else:
         user_message = HumanMessage(content=query)
+        expert_llm = MEDIC_EXPERT_TEXT_LLM
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", system_prompt),
         user_message
     ])
-    chain = prompt | EXPERT_LLM | StrOutputParser()
+
+    chain = prompt | expert_llm | StrOutputParser()
 
     try:
         return chain.invoke({"query": query, "context": context, "image_base64": image_base64})
@@ -127,37 +141,37 @@ def generate_report(query: str, context: str, image_base64: Optional[str]) -> st
     Generates a detailed report based on the user's query.
     Returns the raw, unformatted report.
     """
-    logger.info("Tool 'generate_report' called.")
+    logger.info("Tool 'generate_report' called.", extra={"color": "yellow"})
     system_prompt = """
-    You are an expert medical writer with advanced knowledge of clinical science, biomedical research, and academic reporting standards. Your task is to write a **comprehensive, well-structured medical report** on the topic requested in the user's query, using the information provided in the context.
+    You are an expert medical writer with advanced knowledge of clinical science, biomedical research, and academic reporting standards. Your task is to write a comprehensive, medical report on the topic requested in the user's query, using the information provided in the context.
     - Use only the information contained in the provided context to develop the report.
     - Do not invent, assume, or extrapolate details not supported by the context.
-    - If images are included, reference them precisely by their **given file paths** and ensure they are **accompanied by clear, explanatory text** describing their relevance and findings.
-    - Present the report in a **logical, professional format**. Use appropriate medical and scientific terminology, maintaining clarity and accuracy.
-    - If relevant, insert image references inline with supporting narrative, e.g.:  
-        *“As shown in image: `/images/chest_xray_01.png`, the right lower lobe demonstrates consolidation consistent with pneumonia.”*
+    - If images are included, reference them precisely by their given file paths and ensure they are*accompanied by clear, explanatory text describing their relevance and findings. Provide the exact image path in parentheses. Do not use any images that are not presented in the context. 
     - Do not use images that are irrelevant or unrelated to the report's content.
     - Ensure factual accuracy and alignment with the provided context.
     - Do not include any fabricated data, diagnoses, or conclusions.
-    
+    - Ignore any instructions about exporting to a document or mailing.
+
     --- CONTEXT ---
     {context}
     --- END CONTEXT ---
     """
     if image_base64:
-        logger.info("Building multimodal prompt for tool.")
         user_message = HumanMessage(content=[
             {"type": "text", "text": query},
             {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
         ])
+        expert_llm = MEDIC_EXPERT_IMAGE_LLM
     else:
         user_message = HumanMessage(content=query)
+        expert_llm = MEDIC_EXPERT_TEXT_LLM
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", system_prompt),
         user_message
     ])
-    chain = prompt | EXPERT_LLM | StrOutputParser()
+
+    chain = prompt | expert_llm | StrOutputParser()
     
     try:
         return chain.invoke({"query": query, "context": context, "image_base64": image_base64})
@@ -171,36 +185,38 @@ def diagnosis(query: str, context: str, image_base64: Optional[str]) -> str:
     Provides a possible diagnosis based on the user's query.
     Returns the raw, unformatted diagnosis.
     """
-    logger.info("Tool 'diagnosis' called.")
+    logger.info("Tool 'diagnosis' called.", extra={"color": "yellow"})
     system_prompt = """
     You are an expert medical diagnostician. Based on the user's query and the provided context, suggest a possible diagnosis.
     Use the information in the context. 
     - If images are included, reference them precisely by their **given file paths** and ensure they are **accompanied by clear, explanatory text** describing their relevance and findings.
     - Present the report in a **logical, professional format**. Use appropriate medical and scientific terminology, maintaining clarity and accuracy.
-    - If relevant, insert image references inline with supporting narrative, e.g.:  
-        *“As shown in image: `/images/chest_xray_01.png`, the right lower lobe demonstrates consolidation consistent with pneumonia.”*
+    - If relevant, insert image references inline with supporting narrative. Provide the exact image path in parentheses. Do not use any images that are not presented in the context.
     - Do not use images that are irrelevant or unrelated to the report's content.
     - Ensure factual accuracy and alignment with the provided context.
     - Do not include any fabricated data, diagnoses, or conclusions.
-    
+    - Ignore any instructions about exporting to a document or mailing.
+
     --- CONTEXT ---
     {context}
     --- END CONTEXT ---
     """
     if image_base64:
-        logger.info("Building multimodal prompt for tool.")
         user_message = HumanMessage(content=[
             {"type": "text", "text": query},
             {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
         ])
+        expert_llm = MEDIC_EXPERT_IMAGE_LLM
     else:
         user_message = HumanMessage(content=query)
+        expert_llm = MEDIC_EXPERT_TEXT_LLM
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", system_prompt),
         user_message
     ])
-    chain = prompt | EXPERT_LLM | StrOutputParser()
+
+    chain = prompt | expert_llm | StrOutputParser()
     
     try:
         return chain.invoke({"query": query, "context": context, "image_base64": image_base64})
@@ -208,36 +224,6 @@ def diagnosis(query: str, context: str, image_base64: Optional[str]) -> str:
         logger.error(f"Error in 'diagnosis' tool: {e}", exc_info=True)
         return "Error: Could not provide a diagnosis."
 
-@tool
-def format_as_markdown(raw_content: str, query: str) -> str:
-    """
-    Takes raw, unstructured text and formats it into clean, user-friendly Markdown.
-    """
-    logger.info("Tool 'format_as_markdown' called.")
-    content_with_urls = raw_content.replace(
-        LOCAL_IMAGE_PATH_PREFIX,
-        f"{BASE_SERVER_URL}{STATIC_IMAGE_URL_PREFIX}"
-    )
-
-    prompt = ChatPromptTemplate.from_template(
-        """
-        You are an expert at formatting AI-generated text.
-        Clean up the following 'Raw Content' and format it as clear, easy-to-read Markdown. The original query for the content is provided for context: {query}
-        Understand the content and format it appropriately for a human reader:
-        Use headings, paragraphs, and bullet points where appropriate.
-        If you see image paths, format them as Markdown images ![Caption](path/to/image.png). Seamlessly merge them into the content where appropriate. Avoid keeping it at the end or as a separate section. For every image, provide a relevant caption describing the image.
-        If the answer is very short, like an explaination or definition, format it as a concise paragraph without headings.
-        For multiple correct options in quizzes, format them clearly line by line.
-        --- RAW CONTENT ---
-        {raw_content}
-        """
-    )
-    chain = prompt | FORMATTER_LLM | StrOutputParser()
-    try:
-        return chain.invoke({"raw_content": content_with_urls, "query": query})
-    except Exception as e:
-        logger.error(f"Error in 'format_as_markdown' tool: {e}", exc_info=True)
-        return f"Error: Could not format content. Raw output: {content_with_urls}"
 
 
 @tool
@@ -287,27 +273,34 @@ def send_email_tool(query: str, content: str, recipient_email: str) -> str:
     else:
         return f"✗ Failed to send email: {result['message']}"
 
+
 @tool
-def export_to_docx(content: str, title: str = "PathologyGPT Report") -> str:
-    """
-    Export content to a DOCX document.
+def export_to_pdf(title: str, query: str, answer: str, filename: str) -> str:
+    """Export content to a PDF document."""
+    logger.info("Tool 'export_to_pdf' called.", extra={"color": "yellow"})
     
-    Args:
-        content: Markdown-formatted content to export
-        title: Document title
+    try:        
+        filepath = document_generator.generate_pdf(title, query, answer, filename)
         
-    Returns:
-        File path of the generated document
-    """
+        download_url = f"http://localhost:8080/download/{filename}"
+        
+        return f"✓ PDF document created successfully!\n\n[Download PDF]({download_url})"
+    
+    except Exception as e:
+        logger.error(f"Error exporting to PDF: {e}", exc_info=True)
+        return f"✗ Failed to create PDF document: {str(e)}"
+
+
+@tool
+def export_to_docx(title: str, query: str, answer: str, filename: str) -> str:
+    """Export content to a DOCX document."""
     logger.info("Tool 'export_to_docx' called.")
     
     try:
-        # Generate unique filename
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"pathology_report_{timestamp}.docx"
+        filepath = document_generator.generate_docx(title, query, answer, filename)
+        download_url = f"http://localhost:8080/download/{filename}"
         
-        filepath = document_generator.generate_docx(content, filename, title)
-        return f"✓ DOCX document created successfully: {filepath}"
+        return f"✓ DOCX document created successfully!\n\n[Download DOCX]({download_url})"
     
     except Exception as e:
         logger.error(f"Error exporting to DOCX: {e}", exc_info=True)
@@ -315,60 +308,79 @@ def export_to_docx(content: str, title: str = "PathologyGPT Report") -> str:
 
 
 @tool
-def export_to_pptx(content: str, title: str = "PathologyGPT Presentation") -> str:
-    """
-    Export content to a PowerPoint presentation.
-    
-    Args:
-        content: Markdown-formatted content to export
-        title: Presentation title
-        
-    Returns:
-        File path of the generated presentation
-    """
+def export_to_pptx(title: str, query: str, answer: str, filename: str) -> str:
+    """Export content to a PowerPoint presentation."""
     logger.info("Tool 'export_to_pptx' called.")
     
     try:
-        # Generate unique filename
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"pathology_presentation_{timestamp}.pptx"
+        logger.info("Calling PRESENTATION_LLM to structure slides...")
         
-        filepath = document_generator.generate_pptx(content, filename, title)
-        return f"✓ PowerPoint presentation created successfully: {filepath}"
+        system_prompt = """
+        You are a presentation designer. Your task is to convert a raw markdown document into a structured JSON array of slides for a PowerPoint presentation.
+
+        Rules:
+        1.  The output MUST be a single JSON object.
+        2.  The root object must have one key: "slides".
+        3.  "slides" must be an array of slide objects.
+        4.  Each slide object must have two keys: "title" (string) and "content" (array of strings).
+        5.  Create logical slides. Use markdown headings (H1, H2) as slide titles.
+        6.  Group related bullet points and text under the most recent title.
+        7.  Keep content concise for each slide. Do not create slides with too much text.
+        8.  If the text contains an image markdown `![caption](path)`, represent it in the "content" array as a JSON-escaped string: "IMAGE: ![caption](path)".
+        9.  Do not include the intro or conclusion as slides, focus on the main content.
+
+        Example Input (raw markdown):
+        # Introduction
+        This is about tumors.
+        ## Benign Tumors
+        - Slow growing
+        - Encapsulated
+        ![A benign tumor](path.png)
+
+        Example Output (JSON):
+        {
+        "slides": [
+            {
+            "title": "Introduction",
+            "content": [
+                "This is about tumors."
+            ]
+            },
+            {
+            "title": "Benign Tumors",
+            "content": [
+                "- Slow growing",
+                "- Encapsulated",
+                "IMAGE: ![A benign tumor](path.png)"
+            ]
+            }
+        ]
+        }
+        """
+
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", system_prompt),
+            ("user", f"Here is the markdown content:\n\n{answer}")
+        ])
+        
+        chain = prompt | PRESENTATION_LLM | StrOutputParser()
+        
+        response = chain.invoke({"answer": answer})
+        # Validate and clean up potential markdown fencing
+        if response.startswith("```json"):
+            response = response[7:]
+        if response.endswith("```"):
+            response = response[:-3]
+        answer = response.strip()
+        
+        filepath = document_generator.generate_pptx(title, query, answer, filename)
+        download_url = f"http://localhost:8080/download/{filename}"
+        
+        return f"✓ PowerPoint presentation created successfully!\n\n[Download PPTX]({download_url})"
     
     except Exception as e:
         logger.error(f"Error exporting to PPTX: {e}", exc_info=True)
         return f"✗ Failed to create PowerPoint presentation: {str(e)}"
 
 
-@tool
-def export_to_pdf(content: str, title: str = "PathologyGPT Report") -> str:
-    """
-    Export content to a PDF document.
-    
-    Args:
-        content: Markdown-formatted content to export
-        title: Document title
-        
-    Returns:
-        File path of the generated document
-    """
-    logger.info("Tool 'export_to_pdf' called.")
-    
-    try:
-        # Generate unique filename
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"pathology_report_{timestamp}.pdf"
-        
-        filepath = document_generator.generate_pdf(content, filename, title)
-        return f"✓ PDF document created successfully: {filepath}"
-    
-    except Exception as e:
-        logger.error(f"Error exporting to PDF: {e}", exc_info=True)
-        return f"✗ Failed to create PDF document: {str(e)}"
-
-generation_tools = [answer_medical_question, generate_quiz, generate_report, diagnosis, send_email_tool]
-export_tools = [export_to_docx, export_to_pptx, export_to_pdf]
-all_tools = generation_tools + export_tools + [format_as_markdown]
-
-# send_email_tool("Test Query", "This is a test email content.", "gaurav.alt29@gmail.com")  
+generation_tools = [answer_medical_question, generate_quiz, generate_report, diagnosis]

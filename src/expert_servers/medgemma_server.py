@@ -48,7 +48,6 @@ class ImageQueryRequest(BaseModel):
 
 class TextQueryRequest(BaseModel):
     prompt: str
-    history_str: str # Pass history for context
     system_prompt: Optional[str] = None 
 
 class QueryResponse(BaseModel):
@@ -64,7 +63,7 @@ async def generate_with_image(request: ImageQueryRequest):
         image_bytes = base64.b64decode(request.image_base64)
         image = Image.open(io.BytesIO(image_bytes))
 
-        system_content = request.system_prompt or "You are an expert radiologist and medical assistant."
+        system_content = request.system_prompt or "You are an expert image understanding pathologist and medical assistant."
         messages = [
             {"role": "system", "content": [{"type": "text", "text": system_content}]},
             {"role": "user", "content": [
@@ -106,9 +105,6 @@ async def generate_text_only(request: TextQueryRequest):
     logger.info("MedGemma server received text-only query.")
     try:
         prompt = f"""
-        Chat History:
-        {request.history_str}
-        
         User Query: {request.prompt}
         """
 

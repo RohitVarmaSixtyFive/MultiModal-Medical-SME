@@ -11,6 +11,8 @@ from typing import Optional, List
 from langchain_core.messages import HumanMessage
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
+import asyncio
 import dotenv
 
 dotenv.load_dotenv()
@@ -93,10 +95,12 @@ async def chat(
         final_state = await langgraph_agent.ainvoke(input_messages, configurable)
         
         response_text = ""
+        title = ""
         # Check that the final state has the messages we expect
         if final_state and "messages" in final_state and final_state["messages"]:
             # The final answer is the last message in the state list
             response_text = final_state["messages"][-1].content
+            title = final_state.get("title", "")
         
         if not response_text:
              logger.warning("Agent finished with no response text.")
@@ -107,7 +111,66 @@ async def chat(
     except Exception as e:
         logger.error(f"Error in /chat endpoint: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"An internal server error occurred: {e}")
+
+# Add new streaming endpoint
+@app.post("/chat/stream")
+async def chat_stream(
+    query: str = Form(...),
+    session_id: str = Form(...),
+    image: Optional[UploadFile] = File(None)
+):
+    """Stream agent execution progress and final response."""
+    langgraph_agent = app_state["agent"]
+    configurable = {"configurable": {"thread_id": session_id}}
+
     
+    async def generate():
+        image_base64 = None
+        try:
+            if image:
+                logger.info(f"Processing query with image for session: {session_id}")
+                image_bytes = await image.read()
+                image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+                user_message = HumanMessage(content=[
+                    {"type": "text", "text": query},
+                    {"type": "image_url", "image_url": f"data:image/jpeg;base64,{image_base64}"}
+                ])
+            else:
+                logger.info(f"Processing text-only query for session: {session_id}")
+                user_message = HumanMessage(content=[
+                    {"type": "text", "text": query},
+                ])
+            
+            input_messages = {"messages": [user_message], "image_base64": image_base64}
+            
+            # Stream node execution
+            async for event in langgraph_agent.astream(input_messages, configurable):
+                # Send node progress updates
+                for node_name, node_state in event.items():
+                    yield f"data: {json.dumps({'type': 'node', 'node': node_name})}\n\n"
+                    await asyncio.sleep(0.1)  # Small delay for UI updates
+            
+            # Get final state
+            final_state = await langgraph_agent.aget_state(configurable)
+            
+            response_text = ""
+            title = ""
+            if final_state and final_state.values and "messages" in final_state.values:
+                response_text = final_state.values["messages"][-1].content
+                title = final_state.values.get("title", "")
+            
+            if not response_text:
+                response_text = "I'm sorry, I encountered an issue and couldn't generate a response."
+            
+            # Send final response
+            yield f"data: {json.dumps({'type': 'response', 'content': response_text, 'title': title})}\n\n"
+            
+        except Exception as e:
+            logger.error(f"Error in /chat/stream endpoint: {e}", exc_info=True)
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+    
+    return StreamingResponse(generate(), media_type="text/event-stream")
+
 @app.get("/download/{filename}")
 async def download_file(filename: str):
     """Download exported documents."""

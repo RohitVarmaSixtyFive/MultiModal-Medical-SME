@@ -40,3 +40,4 @@ langchain-openai
 fpdf2
 reportlab
 markdown2
+pypandoc

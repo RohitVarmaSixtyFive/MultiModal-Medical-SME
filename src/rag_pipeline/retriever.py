@@ -414,7 +414,8 @@ class RAGRetriever:
                 rerank_score=float(combined_with_scores[i][0]) 
             ))
             
-        logger.info(f"--- Image RAG Finished. Returning {len(final_images)} images. ---")
+        logger.info(f"Image RAG Finished. Returning {len(final_images)} images.")
+        # logger.info(f"Image Paths: {[item.image_path for item in final_images]}")
         return final_images
     
     def as_langchain_retriever(
