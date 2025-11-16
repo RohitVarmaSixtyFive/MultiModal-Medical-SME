@@ -98,8 +98,8 @@ class DocumentGenerator:
             if not result.get("success"):
                 raise Exception(f"Napkin AI server error: {result.get('message')}")
             
-            pptx_filename = result.get("pptx_path")
-            pdf_filename = result.get("pdf_path")
+            pptx_filename = result.get("pptx_path").replace("data/exports/", "")
+            pdf_filename = result.get("pdf_path").replace("data/exports/", "")
             
             logger.info(f"PPTX generated: {pptx_filename}")
             logger.info(f"PDF generated: {pdf_filename}")
@@ -138,7 +138,7 @@ class DocumentGenerator:
 
             
             # Combine title, query, and answer into markdown content
-            markdown_content = f"""# {title}\n\n_{query}_\n\n---\n\n{answer}\n"""
+            markdown_content = f"""# {title}\n\n{answer}\n"""
             
             pdf.add_section(Section(markdown_content), user_css=style_css)
             pdf.save(filepath)

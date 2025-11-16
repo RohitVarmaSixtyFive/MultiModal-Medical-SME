@@ -70,8 +70,8 @@ async def generate_presentation(request: PresentationRequest):
                 slide_paths.append(slide_path)
         
         # Create PPTX and PDF
-        pptx_path = create_pptx_from_images(slide_paths, request.title, output_dir)
-        pdf_path = create_pdf_from_images(slide_paths, request.title, output_dir)
+        pptx_path = create_pptx_from_images(slide_paths, os.path.join("data", "exports", f"{request.output_filename}"))
+        pdf_path = create_pdf_from_images(slide_paths, os.path.join("data", "exports", f"{request.output_filename}".replace('.pptx', '.pdf')))
         
         return PresentationResponse(
             success=True,
@@ -162,7 +162,7 @@ def generate_napkin_slide(title: str, content: str, output_dir: str, slide_numbe
         logger.error(f"Error generating slide {slide_number}: {e}")
         return None
 
-def create_pptx_from_images(image_paths: List[str], title: str, output_dir: str) -> str:
+def create_pptx_from_images(image_paths: List[str], filename: str) -> str:
     """Create PPTX from images using python-pptx."""
     try:
         from pptx import Presentation
@@ -183,19 +183,17 @@ def create_pptx_from_images(image_paths: List[str], title: str, output_dir: str)
                 slide.shapes.add_picture(image_path, left, top, width, height)
         
         # Save PPTX
-        pptx_filename = f"{title.lower().replace(' ', '_')}.pptx"
-        pptx_path = os.path.join("data", "exports", pptx_filename)
-        os.makedirs(os.path.dirname(pptx_path), exist_ok=True)
-        prs.save(pptx_path)
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
+        prs.save(filename)
         
-        logger.info(f"PPTX created: {pptx_path}")
-        return pptx_filename
+        logger.info(f"PPTX created: {filename}")
+        return filename
         
     except Exception as e:
         logger.error(f"Error creating PPTX: {e}", exc_info=True)
         raise
 
-def create_pdf_from_images(image_paths: List[str], title: str, output_dir: str) -> str:
+def create_pdf_from_images(image_paths: List[str], filename: str) -> str:
     """Create PDF from images using FPDF."""
     try:
         from fpdf import FPDF
@@ -227,13 +225,11 @@ def create_pdf_from_images(image_paths: List[str], title: str, output_dir: str) 
                     pdf.image(image_path, x=x, y=y, w=final_width, h=final_height)
         
         # Save PDF
-        pdf_filename = f"{title.lower().replace(' ', '_')}_slides.pdf"
-        pdf_path = os.path.join("data", "exports", pdf_filename)
-        os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
-        pdf.output(pdf_path)
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
+        pdf.output(filename)
         
-        logger.info(f"PDF created: {pdf_path}")
-        return pdf_filename
+        logger.info(f"PDF created: {filename}")
+        return filename
         
     except Exception as e:
         logger.error(f"Error creating PDF: {e}", exc_info=True)
