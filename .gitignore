@@ -19,6 +19,7 @@ data/milvus_db/
 data/processed/
 data/chunked/
 data/docstore
+data/exports
 .env
 testing/
 models/

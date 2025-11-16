@@ -31,6 +31,7 @@ GEMINI_REASONING_KEY = os.environ.get("GEMINI_REASONING_KEY")  # For reasoning s
 GEMINI_MEDIC_EXPERT_TEXT_KEY = os.environ.get("GEMINI_MEDIC_EXPERT_TEXT_KEY")  # For medical expert text-only queries
 GEMINI_FORMATTER_KEY = os.environ.get("GEMINI_FORMATTER_KEY")  # For formatting responses
 GEMINI_PRESENTATION_KEY = os.environ.get("GEMINI_PRESENTATION_KEY")  # For presentation generation
+GEMINI_MODERATOR_KEY = os.environ.get("GEMINI_MODERATOR_KEY")  # For input moderation
 
 # MedGemma LLM Wrapper
 class ChatMedGemma(BaseChatModel):
@@ -141,6 +142,11 @@ llm_presentation = ChatGoogleGenerativeAI(
     temperature=0.1
 )
 
+llm_moderator = ChatGoogleGenerativeAI(
+    model="gemini-2.5-flash",
+    google_api_key=GEMINI_MODERATOR_KEY,
+    temperature=0.1
+)
 
 QUERY_GEN_LLM = llm_gemini_query_gen
 ROUTING_LLM = llm_gemini_routing 
@@ -150,3 +156,4 @@ MEDIC_EXPERT_TEXT_LLM = llm_medic_expert_text
 MEDIC_EXPERT_IMAGE_LLM = llm_medic_expert_images
 FORMATTER_LLM = llm_formatter
 PRESENTATION_LLM = llm_presentation
+MODERATOR_LLM = llm_moderator
