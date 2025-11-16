@@ -11,7 +11,6 @@ import asyncio
 from typing import Generator
 
 # --- Configuration ---
-FASTAPI_SERVER_URL = "http://localhost:8080/chat"
 FASTAPI_STREAM_URL = "http://localhost:8080/chat/stream"
 CHAT_HISTORY_DIR = Path("chat_sessions")
 
@@ -170,6 +169,29 @@ def get_backend_response_stream(prompt, session_id, uploaded_file):
         logger.error(error_msg)
         yield {"type": "error", "message": error_msg}
 
+def submit_feedback_to_backend(session_id: str, query: str, response: str, feedback_score: int, feedback_comment: str = ""):
+    """Submit feedback to the backend API."""
+    try:
+        feedback_data = {
+            "session_id": session_id,
+            "query": query,
+            "response": response,
+            "feedback_score": feedback_score,
+            "feedback_comment": feedback_comment
+        }
+        
+        response = httpx.post(
+            "http://localhost:8080/feedback", 
+            json=feedback_data,
+            timeout=30.0
+        )
+        response.raise_for_status()
+        return response.json()
+        
+    except Exception as e:
+        st.error(f"Error submitting feedback: {e}")
+        return {"success": False, "message": str(e)}
+
 # Node display names for better UX
 NODE_DISPLAY_NAMES = {
     "generate_standalone_query": "🔄 Understanding your query...",
@@ -182,42 +204,6 @@ NODE_DISPLAY_NAMES = {
     "send_email": "📧 Sending email...",
     "export_document": "📄 Exporting document..."
 }
-
-def get_backend_response(prompt, session_id, uploaded_file):
-    """Sends the prompt and optional file to the FastAPI backend."""
-    files = None
-    
-    if uploaded_file:
-        image_bytes = uploaded_file.getvalue()
-        # Ensure we read the file bytes correctly for the HTTP request
-        files = {"image": (uploaded_file.name, BytesIO(image_bytes), uploaded_file.type)}
-    
-    data = {
-        "query": prompt,
-        "session_id": session_id
-    }
-    
-    try:
-        # Use httpx.post directly for a non-persistent client unless threading is an issue
-        response = httpx.post(FASTAPI_SERVER_URL, data=data, files=files, timeout=600.0)
-        response.raise_for_status()
-        result = response.json()
-        return result.get("response", "No response text found.")
-            
-    except httpx.HTTPStatusError as e:
-        error_msg = f"HTTP error occurred: {e.response.status_code} - {e.response.text}"
-        st.error(error_msg)
-        logger.error(error_msg)
-    except httpx.RequestError as e:
-        error_msg = f"An error occurred while connecting to the server. Is it running? Error: {e}"
-        st.error(error_msg)
-        logger.error(error_msg)
-    except Exception as e:
-        error_msg = f"An unexpected error occurred: {str(e)}"
-        st.error(error_msg)
-        logger.error(error_msg)
-        
-    return None # Return None on failure
 
 # --- UI Layout and Logic ---
 
@@ -292,7 +278,8 @@ st.markdown("""
 st.header(st.session_state.current_chat_title)
 
 # Display all chat messages from history
-for message in st.session_state.messages:
+for i, message in enumerate(st.session_state.messages):
+
     # Use st.chat_message for modern, clean chat bubbles
     with st.chat_message(message["role"], avatar="🤖" if message["role"] == "assistant" else "👤"):
         
@@ -311,6 +298,73 @@ for message in st.session_state.messages:
         
         # Add a "Copy" section for assistant messages
         if message["role"] == "assistant":
+            col1, col2, col3, col4 = st.columns([1, 1, 2, 6])
+            
+            with col1:
+                if st.button("👍", key=f"thumbs_up_{i}", help="This response was helpful"):
+                    # Get the corresponding user query
+                    user_query = ""
+                    if i > 0 and st.session_state.messages[i-1]["role"] == "user":
+                        user_query = st.session_state.messages[i-1]["content"]
+                    
+                    result = submit_feedback_to_backend(
+                        session_id=st.session_state.session_id,
+                        query=user_query,
+                        response=message["content"],
+                        feedback_score=1
+                    )
+                    
+                    if result.get("success"):
+                        st.success("Thank you for your positive feedback!", icon="✅")
+                    else:
+                        st.error("Failed to submit feedback. Please try again.")
+            
+            with col2:
+                if st.button("👎", key=f"thumbs_down_{i}", help="This response needs improvement"):
+                    # Get the corresponding user query
+                    user_query = ""
+                    if i > 0 and st.session_state.messages[i-1]["role"] == "user":
+                        user_query = st.session_state.messages[i-1]["content"]
+                    
+                    # Show feedback form for negative feedback
+                    st.session_state[f"show_feedback_form_{i}"] = True
+            
+            # Show feedback form for negative feedback
+            if st.session_state.get(f"show_feedback_form_{i}", False):
+                with st.expander("💬 Tell us how we can improve", expanded=True):
+                    feedback_comment = st.text_area(
+                        "What could be better about this response?",
+                        key=f"feedback_comment_{i}",
+                        placeholder="Please describe what was wrong or how we could improve this response..."
+                    )
+                    
+                    col_submit, col_cancel = st.columns(2)
+                    
+                    with col_submit:
+                        if st.button("Submit Feedback", key=f"submit_feedback_{i}"):
+                            user_query = ""
+                            if i > 0 and st.session_state.messages[i-1]["role"] == "user":
+                                user_query = st.session_state.messages[i-1]["content"]
+                            
+                            result = submit_feedback_to_backend(
+                                session_id=st.session_state.session_id,
+                                query=user_query,
+                                response=message["content"],
+                                feedback_score=-1,
+                                feedback_comment=feedback_comment
+                            )
+                            
+                            if result.get("success"):
+                                st.success("Thank you for your feedback! We'll use it to improve the system.", icon="✅")
+                                st.session_state[f"show_feedback_form_{i}"] = False
+                                st.rerun()
+                            else:
+                                st.error("Failed to submit feedback. Please try again.")
+                    
+                    with col_cancel:
+                        if st.button("Cancel", key=f"cancel_feedback_{i}"):
+                            st.session_state[f"show_feedback_form_{i}"] = False
+                            st.rerun()
             # Using an expander is cleaner than a separate text_area
             with st.expander("📝 Copy Raw Response"):
                 st.text_area(

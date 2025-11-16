@@ -34,6 +34,10 @@ except ImportError:
     sys.exit(1)
 logger = logging.getLogger(__name__)
 
+from src.utils.feedback_collector import FeedbackCollector
+
+feedback_collector = FeedbackCollector()
+
 static_images_dir = os.path.join(project_root, "data", "processed", "images")
 
 app_state = {}
@@ -194,6 +198,60 @@ async def download_file(filename: str):
         media_type=media_type,
         filename=filename
     )
+
+class FeedbackRequest(BaseModel):
+    session_id: str
+    query: str
+    response: str
+    feedback_score: int  # 1 for positive, -1 for negative
+    feedback_comment: Optional[str] = None
+    task_type: Optional[str] = None
+    explanation_depth: Optional[str] = None
+
+class FeedbackResponse(BaseModel):
+    success: bool
+    feedback_id: Optional[str] = None
+    message: str
+
+@app.post("/feedback", response_model=FeedbackResponse)
+async def submit_feedback(feedback: FeedbackRequest):
+    """Submit user feedback for system improvement."""
+    try:
+        feedback_id = feedback_collector.collect_feedback(
+            session_id=feedback.session_id,
+            query=feedback.query,
+            response=feedback.response,
+            feedback_score=feedback.feedback_score,
+            feedback_comment=feedback.feedback_comment,
+            task_type=feedback.task_type,
+            explanation_depth=feedback.explanation_depth
+        )
+        
+        logger.info(f"Feedback collected: {feedback_id} (score: {feedback.feedback_score})")
+        
+        return FeedbackResponse(
+            success=True,
+            feedback_id=feedback_id,
+            message="Thank you for your feedback!"
+        )
+        
+    except Exception as e:
+        logger.error(f"Error collecting feedback: {e}", exc_info=True)
+        return FeedbackResponse(
+            success=False,
+            message="Error submitting feedback. Please try again."
+        )
+
+@app.get("/feedback/stats")
+async def get_feedback_stats():
+    """Get feedback statistics for monitoring."""
+    try:
+        stats = feedback_collector.get_feedback_stats()
+        return stats
+    except Exception as e:
+        logger.error(f"Error getting feedback stats: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Error retrieving feedback statistics")
+
 
 if __name__ == "__main__":
     print("Starting main FastAPI server on http://localhost:8080")
