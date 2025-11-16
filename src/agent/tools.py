@@ -322,40 +322,12 @@ def export_to_pptx(title: str, query: str, answer: str, filename: str) -> str:
         1.  The output MUST be a single JSON object.
         2.  The root object must have one key: "slides".
         3.  "slides" must be an array of slide objects.
-        4.  Each slide object must have two keys: "title" (string) and "content" (array of strings).
-        5.  Create logical slides. Use markdown headings (H1, H2) as slide titles.
-        6.  Group related bullet points and text under the most recent title.
-        7.  Keep content concise for each slide. Do not create slides with too much text.
-        8.  If the text contains an image markdown `![caption](path)`, represent it in the "content" array as a JSON-escaped string: "IMAGE: ![caption](path)".
+        4.  Each slide object must have two keys: "title" (string) and "content" (string).
+        5.  Create logical slides.
+        6.  Group related bullet points and text under the most recent title as the content.
+        7.  Keep content detailed for each slide.
+        8.  Ignore all the images for the presentation. Do not include any references to images as well.
         9.  Do not include the intro or conclusion as slides, focus on the main content.
-
-        Example Input (raw markdown):
-        # Introduction
-        This is about tumors.
-        ## Benign Tumors
-        - Slow growing
-        - Encapsulated
-        ![A benign tumor](path.png)
-
-        Example Output (JSON):
-        {
-        "slides": [
-            {
-            "title": "Introduction",
-            "content": [
-                "This is about tumors."
-            ]
-            },
-            {
-            "title": "Benign Tumors",
-            "content": [
-                "- Slow growing",
-                "- Encapsulated",
-                "IMAGE: ![A benign tumor](path.png)"
-            ]
-            }
-        ]
-        }
         """
 
         prompt = ChatPromptTemplate.from_messages([
@@ -373,11 +345,18 @@ def export_to_pptx(title: str, query: str, answer: str, filename: str) -> str:
             response = response[:-3]
         answer = response.strip()
         
-        filepath = document_generator.generate_pptx(title, query, answer, filename)
-        download_url = f"http://localhost:8080/download/{filename}"
+        result = document_generator.generate_pptx(title, query, answer, filename)
+        print(result)
+        # Handle both PPTX and PDF results
+        if isinstance(result, dict):
+            pptx_filename = result.get("pptx_path")
+            pdf_filename = result.get("pdf_path")
+            
+            pptx_download_url = f"http://localhost:8080/download/{pptx_filename}"
+            pdf_download_url = f"http://localhost:8080/download/{pdf_filename}"
+            
+            return f"✓ Presentation created successfully!\n\n[Download PPTX]({pptx_download_url})\n\n[Download PDF Slides]({pdf_download_url})"
         
-        return f"✓ PowerPoint presentation created successfully!\n\n[Download PPTX]({download_url})"
-    
     except Exception as e:
         logger.error(f"Error exporting to PPTX: {e}", exc_info=True)
         return f"✗ Failed to create PowerPoint presentation: {str(e)}"

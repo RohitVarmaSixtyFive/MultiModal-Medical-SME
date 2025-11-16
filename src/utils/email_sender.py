@@ -1,4 +1,5 @@
 import os
+import re
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -28,6 +29,10 @@ def _generate_email_template(task_type: str, content: str, has_attachment: bool,
     subject = f"{content_type}: {title}"
     
     # Convert markdown content to HTML
+    content = re.sub(
+            "http://localhost:8080/static/images/",
+            'data/processed/images/',
+            content)
     content_html = markdown2.markdown(
         content,
         extras=["tables", "fenced-code-blocks", "break-on-newline", "header-ids"]
