@@ -324,3 +324,6 @@ The requirement to **display RAG-retrieved images** (not just user-uploaded ones
 4.  **Configure** the FastAPI backend (`main.py`) to serve the local `data/processed/images` directory as a static web path (`/static/images`).
 5.  **Program** the `format_answer` node to rewrite the local paths to web-accessible URLs (e.g., `http://{HOST_IP}:8080/static/images/...`).
 6.  **Verify** that the Streamlit frontend (`app.py`) could correctly fetch and render these URLs.
+
+## Data and Demo Video
+https://drive.google.com/drive/folders/1x4KNbeYltKkk7AIiLG0Krgcr7rd3NSmO?usp=sharing
