@@ -195,7 +195,7 @@ def node_agent_router(state: AgentState) -> dict:
         logger.info(json.dumps(config, indent=2), extra={"color": "cyan"})
         return {
             "task_type": config.get("task_type", "chat") if not (config.get("task_type") == "chat" and state.get("image_base64", None)) else "answer_medical_question",
-            "context": f"Doc scope: {config.get('doc_scope', 'none')}",
+            "context": f"Doc scope: {config.get('doc_scope', 'none')}" if state.get("image_base64", None) is None else "Doc scope: none",
             "image_context": "yes" if config.get("fetch_images", False) else "no",
             "needs_email": config.get("needs_email", False),
             "recipient_email": config.get("recipient_email", None),

@@ -23,7 +23,7 @@ These sources provide foundational theoretical knowledge.
 These sources offer practical, real-world examples vital for diagnostic assistance and generating relevant learning materials.
 
 * **`Paediatric_Infectious_Diseases_Guide.pdf`**: A textbook containing various case studies focused on pediatric infectious diseases. Image extraction was not required for this source.
-* **ScienceDirect "IDCases" Journal Articles (approx. 2000 PDFs)**: A large volume of individual case reports downloaded from the ScienceDirect journal "IDCases". These provide a diverse set of recent, specific examples. Image extraction was not required.
+* **`ScienceDirect "IDCases" Journal Articles (approx. 2000 PDFs)`**: A large volume of individual case reports downloaded from the ScienceDirect journal "IDCases". These provide a diverse set of recent, specific examples. Image extraction was not required.
 
 
 ## 3. Data Processing and Preparation Pipeline
@@ -63,6 +63,7 @@ The next step segments the processed Markdown files into smaller, manageable uni
         4.  Each case report block is further split using `MarkdownHeaderTextSplitter` based on Headings 2 and 3. This creates smaller, semantically meaningful chunks (e.g., "Patient History," "Diagnosis," "Treatment Plan").
     * **Output Structure:** The final indexed unit is the semantic child chunk. Its JSON representation includes its own header metadata, and crucially, the `case_block_id` which acts as a pointer to the full case text in the Docstore.
 
+* **Image Data:** Image data is not chunked. Instead, the `image_metadata.json` file generated during the parsing stage serves as the direct source for the indexing script. Each entry contains a reference to the saved image file and its associated caption, which is treated as a single document for embedding.
 
 ## 4. Vector Embedding and Indexing
 
@@ -76,8 +77,7 @@ This stage converts the textual chunks into numerical vectors and stores them, a
 ### 4.2. Vector Database: Milvus
 
 * **Choice:** Milvus was chosen as it is a project requirement, a popular open-source vector database, and offers robust performance and scalability.
-* **Deployment:** The system is configured to connect to a Milvus instance managed externally via the `milvus-server` command-line tool, persisting data within the project structure at `data/milvus_db/`. This ensures project portability and avoids reliance on hidden system directories.
-* **Client:** The `pymilvus` Python SDK (lower-level API) is used for interaction. This choice provides explicit control over schema definition, which is necessary for managing the two distinct collection structures required by the different chunking strategies.
+* **Deployment:** The system is configured to connect to a Milvus instance managed locally  within the project structure at `data/milvus_db/`. This ensures project portability and avoids reliance on hidden system directories.
 
 ### 4.3. Milvus Collection Schemas
 
@@ -92,7 +92,8 @@ Two distinct collections were designed to accommodate the different metadata str
         * `parent_chunk_1024` (VARCHAR): Full text of the 1024-token parent.
         * `parent_chunk_2048` (VARCHAR): Full text of the 2048-token parent.
         * `content_embedding` (FLOAT_VECTOR, dim=768): Normalized embedding of the `content` field.
-    * **Indexing:** An HNSW index (`vector_index`) is built on the `content_embedding` field using the L2 distance metric. HNSW provides a good balance of search speed and accuracy.
+        * `bm25_embedding` (SPARSE_VECTOR): Sparse embedding for keyword-based retrieval (BM25).
+
 
 * **Collection 2: `pathology_case_studies`**
     * **Purpose:** Stores semantic sections of case studies, enabling retrieval of specific details while allowing access to the full case context via the Docstore.
@@ -104,7 +105,20 @@ Two distinct collections were designed to accommodate the different metadata str
         * `content` (VARCHAR): Text content of the semantic child chunk.
         * `case_block_id` (VARCHAR): UUID linking to the full case text in `data/docstore/case_studies.json`.
         * `content_embedding` (FLOAT_VECTOR, dim=768): Normalized embedding of the `content` field.
-    * **Indexing:** An HNSW index (`vector_index`) is built on the `content_embedding` field using the L2 distance metric.
+        * `bm25_embedding` (SPARSE_VECTOR): Sparse embedding for keyword-based retrieval (BM25).
+    
+* **Collection 3: `pathology_images`**
+    * **Purpose:** Stores embeddings of image captions to enable semantic search for relevant images.
+    * **Schema Fields:**
+        * `image_id` (VARCHAR, Primary Key): UUID for the image entry.
+        * `image_path` (VARCHAR): Filesystem path to the saved image.
+        * `caption_text` (VARCHAR): The descriptive caption associated with the image.
+        * `caption_embedding` (FLOAT_VECTOR, dim=768): Normalized embedding of the `caption_text` field.
+        * `bm25_embedding` (SPARSE_VECTOR): Sparse embedding for keyword-based retrieval (BM25).
+
+* **Indexing:** For all the three collections, two indexes each are created:
+    * An HNSW index (`vector_index`) on the `content_embedding` field using the L2 distance metric.
+    * An IVF_FLAT index (`bm25_index`) on the `bm25_embedding` field for efficient keyword-based searches.
 
 ## 5. RAG Retrieval Pipeline
 
@@ -112,8 +126,9 @@ The `RAGRetriever` class encapsulates the logic for querying the indexed data, r
 
 ### 5.1. Retrieval
 
-* **Query Embedding:** The input user query is first embedded using the same `S-PubMedBert-MS-MARCO` model and L2 normalization applied during indexing.
-* **Milvus Search:** The search collections method performs a vector similarity search against the specified Milvus collections (`textbooks`, `case_studies`, or `both`). It retrieves an initial set of `RETRIEVAL_TOP_K = 20` candidates based on L2 distance from the query vector. The search requests relevant metadata fields necessary for subsequent steps.
+* **Query Embedding:** The input user query is first embedded using the same `S-PubMedBert-MS-MARCO` model and L2 normalization applied during indexing. Additionally, a sparse BM25 embedding is generated for keyword-based retrieval.
+* **Milvus Search:** The search performs a hybrid (sparse and vector) similarity search against the specified Milvus collections. For text (`textbooks`, `case_studies`), it retrieves an initial set of `RETRIEVAL_TOP_K = 20` candidates. For images, it searches the `pathology_images` collection based on caption similarity.
+
 
 ### 5.2. Reranking
 
@@ -125,43 +140,177 @@ The `RAGRetriever` class encapsulates the logic for querying the indexed data, r
 
 * **Textbook Context:** For results originating from the `pathology_textbooks` collection, the full text stored in the `parent_chunk_2048` field is used as the final context.
 * **Case Study Context:** For results from the `pathology_case_studies` collection, the `case_block_id` is extracted. This ID is used as a key to look up the corresponding full case report text from the in-memory Docstore. This retrieved full text serves as the final context.
+* **Image Context:** For image results, the `image_path` is included in the output to allow the LLM or downstream application to reference or display the image alongside its caption.
 
 
 
-## 6. Current Project Status and Next Steps
+## 6. The AI Agent Architecture (LangGraph)
 
-The foundational data pipeline and the core RAG retrieval mechanism are now complete and functional. The system successfully ingests diverse document types, applies tailored, content-aware chunking strategies, indexes data using a domain-specific embedding model in Milvus, and implements a retrieve-and-rerank strategy with full context assembly using a Docstore pattern.
+The core logic of the SME is orchestrated by an agentic workflow built with **LangGraph**. This stateful graph manages the flow of information, coordinates tools, and makes decisions to fulfill the user's request.
 
+### 6.1. Agent State
 
-**Remaining Work:**
-1.  Integrate the `RAGRetriever` output with an LLM to implement the expert Q&A functionality. Develop logic for generating quizzes or summaries based on retrieved context.
-2.  Package the Q&A, quiz generation, and potentially report generation (including exporting to PDF/DOCX) functionalities as distinct tools with well-defined inputs and outputs. Implement the required Email Automation tool.
-3.  Design and implement the agent logic that can understand user requests, plan sequences of tool calls, manage context/memory, and execute the plan to fulfill complex tasks (like "research topic X and email me a summary report").
-4.  Build the main API server to provide an interface for interacting with the agent. Define API endpoints, request/response schemas, and potentially handle user sessions/history.
+The agent's "memory" at each step is defined by the `AgentState`. This state object is passed between nodes and tracks:
 
+  * `messages`: The full chat history.
+  * `standalone_query`: The user's latest query, rewritten to be self-contained.
+  * `context`: The textual and image context retrieved from the RAG pipeline.
+  * `task_type`: The agent's understanding of the user's goal (e.g., `answer_medical_question`, `generate_quiz`, `chat`, `generate_report`, `diagnosis`).
+  * `raw_answer`: The unformatted output from the generation LLM.
+  * `image_base64`: The user-uploaded image, if any.
+  * Flags for export (`needs_export`, `export_format`), email (`needs_email`, `recipient_email`), and reasoning (`needs_reasoning`).
 
-## Problems
-- Milvus deprecated version does not support BM25. milvus package is outdated and using milvus-server code, BM25 did not work. Had to use the updated milvus-lite package which no longer supports the milvus-server code. needed changes in the code to connect from server to local dir
-- MedQwen 14B thinking model was 9.5tokens/sec and with rag (2048 tokens) it took more than 5 mins for inference
+### 6.2. Nodes and Workflow
 
-```
-graph TD
-    A[User Query (Text or Text+Image)] --> B{1. Gemini API (Orchestrator)};
-    B -- classifies as 'conversational' --> C[Generate Chat Response];
-    B -- classifies as 'expert_text_query' --> D{2. RAG Retriever};
-    B -- classifies as 'expert_image_query' --> D;
+The agent's workflow is a directed graph where nodes represent computational steps and edges represent the transition between them.
 
-    D -- retrieve("textbooks", "case_studies") --> E[Get Text Context from Milvus];
+1.  **`input_guardrail`**: The entry point. A moderator LLM (`MODERATOR_LLM`) inspects the user query for prompt injection or safety violations. Malicious queries are rejected.
+2.  **`generate_standalone_query`**: Rewrites the user's query using a `QUERY_GEN_LLM` to incorporate context from chat history, making it understandable without previous messages.
+3.  **`agent_router`**: A critical decision-making node. This "dispatcher" (`ROUTING_LLM`) analyzes the standalone query and sets the `AgentState` flags, determining:
+      * `task_type`: What tool to use (e.g., `diagnosis`, `generate_report`).
+      * `doc_scope`: What to search for (e.g., `textbooks`, `case_studies`, `both`).
+      * `needs_reasoning`: Whether the query is complex and requires a step-by-step plan.
+      * `needs_export` / `needs_email`: If the user asked to save or send the result.
+4.  **`retrieve_context`**: Executes the RAG pipeline (described in Section 5) based on the `doc_scope` set by the router.
+5.  **`multi_step_reasoning`**: **(Conditional)** If the router flagged the query as complex (`needs_reasoning=True`), this node uses a `REASONING_LLM` to generate a Chain of Thought (CoT) plan. This plan is *added* to the context to guide the generation model.
+6.  **`generate_answer`**: Executes the generation tool (from `tools.py`) selected by the router (e.g., `answer_medical_question`). It receives the full context, which now includes RAG results *and* the CoT plan (if one was made).
+7.  **`chat`**: A fallback node for simple, non-medical conversation.
+8.  **`format_answer`**: Takes the `raw_answer` from the generation node and uses a `FORMATTER_LLM` to clean it into presentation-ready Markdown. It also rewrites local image paths to be web-accessible URLs for the frontend.
+9.  **`export_document` / `send_email`**: **(Conditional)** If the user requested an export or email, these nodes are triggered after formatting to generate the requested files (PDF, DOCX, PPTX) or send the email.
 
-    subgraph "Expert Answering"
-        E -- pass context --> F{3a. MedQwen-14B (Local)};
-        E -- pass context & image --> G{3b. MedGemma-4B (Local)};
-    end
+## 7. LLM-Core and Expert Systems
 
-    D -- route based on classification --> F;
-    D -- route based on classification --> G;
+This project uses a multi-LLM, multi-server architecture to delegate tasks to the most suitable model, as defined in `src/llm_core/models.py`.
 
-    F -- generates final answer --> H[Format & Return Response];
-    G -- generates final answer --> H;
-    C --> H;
-```
+### 7.1. LLM Core (`models.py`)
+
+A suite of different Google Gemini models is used, each provisioned for a specific task:
+
+  * **`gemini-2.5-flash-lite`**: Used for fast, low-latency tasks like moderation (`MODERATOR_LLM`), query rewriting (`QUERY_GEN_LLM`), and simple chat (`CHAT_LLM`).
+  * **`gemini-2.5-flash`**: Used for more complex tasks requiring higher reasoning, such as routing (`ROUTING_LLM`), formatting (`FORMATTER_LLM`), and generating the core medical/text-based answers (`MEDIC_EXPERT_TEXT_LLM`).
+
+### 7.2. Expert Server: MedGemma (`medgemma_server.py`)
+
+  * **Purpose**: To provide multi-modal (image + text) understanding for pathology images.
+  * **Model**: `google/medgemma-4b-it`.
+  * **Architecture**: A standalone FastAPI server (on **port 8001**) that wraps the MedGemma model.
+  * **Function**: It exposes `/generate_with_image` and `/generate_text_only` endpoints. The main agent interacts with this server via a custom `ChatMedGemma` LangChain wrapper (`MEDIC_EXPERT_IMAGE_LLM`), allowing the agent to seamlessly handle queries that include pathology images.
+
+### 7.3. Expert Server: Presentation (`presentation_server.py`)
+
+  * **Purpose**: To generate PowerPoint presentations with unique slide-level images.
+  * **Architecture**: A standalone FastAPI server (on **port 8002**).
+  * **Function**: This server is called by the `export_to_pptx` tool.
+    1.  The agent first uses a `PRESENTATION_LLM` (Gemini) to convert the Markdown answer into a structured JSON of `[{"title": "...", "content": "..."}]` slides.
+    2.  This JSON is sent to the presentation server.
+    3.  The server uses the **Napkin AI** CLI tool to generate a unique, stylized *image* for each slide's content.
+    4.  It then assembles these generated images into a `.pptx` file (and a `.pdf` version) and returns the file paths.
+
+## 8.  Agent Tools and Capabilities
+
+The `src/agent/tools.py` file defines the specific capabilities the LangGraph agent can invoke.
+
+  * **Generation Tools**: These are the primary SME functions called by the `generate_answer` node. They intelligently select the correct backend LLM based on the input:
+      * If an image is provided (from upload), it uses `MEDIC_EXPERT_IMAGE_LLM` (MedGemma).
+      * If only text is provided, it uses `MEDIC_EXPERT_TEXT_LLM` (Gemini).
+      * Tools include: `answer_medical_question`, `generate_quiz`, `generate_report`, `diagnosis`.
+  * **Export Tools**:
+      * `export_to_pdf` / `export_to_docx`: Use `pypandoc` and `markdown-pdf` to generate documents (via `document_generator.py`) and return a download link.
+      * `export_to_pptx`: The complex tool that orchestrates the `PRESENTATION_LLM` (for JSON structure) and the `presentation_server` (for image-based slide generation).
+  * **Email Tool**:
+      * `send_email`: (from `email_sender.py`) Sends the formatted response via email using configured SMTP credentials. If an export was also requested, it automatically attaches the generated file.
+
+## 9. Application Interface (FastAPI + Streamlit)
+
+The agent is served via a full-stack web application.
+
+### 9.1. Backend (`main.py`)
+
+  * **Framework**: FastAPI (on **port 8080**).
+  * **Entry Point**: Hosts the compiled LangGraph agent.
+  * **Endpoints**:
+      * **`/chat/stream`**: The primary endpoint. It accepts a query/image and streams the agent's execution progress (e.g., `{"type": "node", "node": "retrieve_context"}`) followed by the final answer (`{"type": "response", ...}`).
+      * **`/download/{filename}`**: Serves the files generated by the export tools from the `data/exports` directory.
+      * **`/feedback`**: A webhook to collect user feedback (thumbs up/down and comments) using the `FeedbackCollector`.
+      * **`/static/images`**: Serves images from the RAG corpus (`data/processed/images`) so they can be displayed in the frontend.
+
+### 9.2. Frontend (`app.py`)
+
+  * **Framework**: Streamlit.
+  * **Function**: A user-friendly chat interface ("🔬 PathoGPT").
+  * **Features**:
+      * **Real-time Progress**: Consumes the `/chat/stream` to show users what the agent is doing in real-time (e.g., "📚 Searching knowledge base...").
+      * **Image Upload**: Allows users to upload pathology images alongside their text queries.
+      * **Chat History**: Saves and loads chat sessions from a local `chat_sessions/` directory.
+      * **Feedback System**: Implements "👍" / "👎" buttons that send data to the backend's `/feedback` endpoint.
+
+## 10. Evaluation and Benchmarking
+
+A dedicated evaluation suite in `src/evaluation/` ensures the agent's quality and performance.
+
+### 10.1. Quality Evaluation (`evaluator.py`)
+
+  * **Framework**: An "LLM-as-evaluator" approach.
+  * **Process**:
+    1.  A comprehensive suite of test cases (`load_test_cases`) is defined for all agent tasks (e.g., "general\_medical", "quiz\_generation").
+    2.  The script automatically runs each test query against the agent's `/chat` endpoint.
+    3.  The agent's response is then fed to a Gemini model (`CHAT_LLM`) with a special evaluation prompt.
+    4.  The evaluator LLM scores the response on **Medical Accuracy, Completeness, Clarity, Relevance, Professional Tone,** and **Safety**.
+  * **Output**: A detailed `evaluation_report.json` and `evaluation_results.csv` with aggregated scores by task type and category.
+
+### 10.2. Performance Benchmark (`benchmark.py`)
+
+  * **Framework**: A simple performance test script.
+  * **Process**: Calls the `/chat` endpoint multiple times for a set of representative queries.
+  * **Metrics**: Measures and reports on **average execution time**, **response length**, and **success rate** to monitor for performance regressions.
+
+## 11. Bonus Features Implemented
+
+This project successfully implemented all four bonus objectives outlined in the project brief.
+
+* **Automated Batch Ingestion Pipeline:** The system features a comprehensive, automated data processing pipeline as described. This pipeline handles heterogeneous data formats, performs context-aware chunking, and includes comprehensive error logging to `logs/pipeline.log`.
+
+* **Retrieval Reranking:** The RAG retrieval process is enhanced with a reranking step. After the initial hybrid search, a `BAAI/bge-reranker-base` CrossEncoder model is used to re-score the top candidates, ensuring the most relevant context is passed to the LLM.
+
+* **Self-Learning & Adaptation (Partial):** A partial human-in-the-loop feedback system has been implemented to facilitate adaptation and improvement.
+    * **Collection (Frontend):** The Streamlit UI (`app.py`) includes "👍" / "👎" buttons and a text area for users to submit detailed comments on responses.
+    * **Storage (Backend):** The FastAPI server (`main.py`) exposes a `/feedback` endpoint that uses a `FeedbackCollector` (`src/utils/feedback_collector.py`) to log all feedback (scores, comments, query, and response) to a structured JSON file (`data/feedback/feedback_data.json`).
+    * **Analysis (Evaluation):** A `feedback_analysis.py` script is provided to parse the collected JSON data, generate reports on agent performance by task type, and identify common themes in negative feedback for future fine-tuning.
+    * **Note:** Full self-learning with automatic fine-tuning is not implemented due to model accessibility and compute constraints but can be built upon the existing feedback infrastructure.
+
+* **Input/Output Guardrails:** The agent workflow (`src/agent/graph.py`) incorporates robust input guardrails as the very first step.
+    * **`node_input_guardrail`:** This node uses a dedicated moderator LLM (`MODERATOR_LLM`) to analyze the user's query for prompt injection attempts or safety violations.
+    * **Conditional Routing:** If the input is flagged as unsafe, the agent's conditional logic (`check_input_safety`) immediately routes to the `END`, preventing the malicious prompt from being processed by the rest of the system.
+
+## 12. Challenges and Design Decisions
+
+This section outlines the key challenges encountered and the design decisions made to address them.
+
+### LLM Selection and Performance Trade-offs
+
+* **14B+ Parameter Models (e.g., MedQwen) are Too Slow:** Initial experiments with large, high-performance models like **MedQwen-14B** revealed severe performance bottlenecks. While the quality of thought was high, RAG-augmented inference (with a 2048-token context) took **over 5 minutes per query** on available hardware. This latency was unacceptable for an interactive chat application.
+
+* **~1B Parameter Models are Insufficient for Orchestration:** Conversely, using very small models (~1B parameters) for agentic tasks like routing, formatting, and query generation yielded highly suboptimal results. These models struggled to follow complex instructions, failed to consistently produce valid JSON, and lacked the reasoning capacity to manage the agent's state.
+
+* **Specialized Model Limitations (MedGemma):** We selected **MedGemma** as the expert for multi-modal queries due to its excellent medical image training and fast inference. However, we discovered it had a significant limitation: it often **failed to preserve or correctly format image file paths** in its text output.
+
+* **Design Decision: A Multi-LLM "Hybrid" Approach:** These findings led to our core architectural decision. We use a "best-of-breed" approach:
+    1.  **MedGemma (`MEDIC_EXPERT_IMAGE_LLM`)** is used *only* when a user uploads an image, leveraging its specialized strength.
+    2.  **Gemini Models (`MEDIC_EXPERT_TEXT_LLM`, `ROUTING_LLM`, etc.)** are used for all other tasks: text-only generation, routing, reasoning, and formatting. This ensures high-quality text output, reliable JSON formatting, and correct handling of RAG-retrieved image paths.
+
+### Data Pipeline and Tooling
+
+* **Milvus Dependency and BM25 Support:** A major hurdle was implementing hybrid search. The project required **BM25 (keyword) search**, but the older, standard `milvus` package (which uses `milvus-server`) had deprecated or non-functional support for it.
+    * **Solution:** We migrated to the modern **`milvus-lite`** package. This provided excellent BM25 support but was incompatible with the `milvus-server` connection model. This forced a re-architecture of the database connection logic to connect directly to a local directory instance rather than a server process.
+
+* **Complex RAG Chunking Strategy:** A "one-size-fits-all" chunking strategy was not feasible. Textbooks required hierarchical "small-to-big" retrieval for embedding facts with their surrounding context, while case studies needed to be retrieved as complete documents. This necessitated implementing two separate, parallel chunking and indexing pipelines.
+
+### Full-Stack Image Handling
+
+The requirement to **display RAG-retrieved images** (not just user-uploaded ones) in the final chat response created a complex, full-stack challenge. The pipeline had to:
+1.  **Retrieve** image file paths (e.g., `data/processed/images/...`) from the Milvus `pathology_images` collection.
+2.  **Inject** these paths into the LLM context.
+3.  **Ensure** the LLM included these paths in its final markdown response.
+4.  **Configure** the FastAPI backend (`main.py`) to serve the local `data/processed/images` directory as a static web path (`/static/images`).
+5.  **Program** the `format_answer` node to rewrite the local paths to web-accessible URLs (e.g., `http://{HOST_IP}:8080/static/images/...`).
+6.  **Verify** that the Streamlit frontend (`app.py`) could correctly fetch and render these URLs.
