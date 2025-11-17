@@ -1,0 +1,15 @@
+Feedback Analysis Report
+Generated: 2025-11-17 17:41:27.646205
+
+Total Feedback: 31
+Positive Rate: 48.4%
+
+Task Type Performance:
+Empty DataFrame
+Columns: [Total, Avg_Score]
+Index: []
+
+Explanation Depth Performance:
+Empty DataFrame
+Columns: [Total, Avg_Score]
+Index: []

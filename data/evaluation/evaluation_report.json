@@ -1,0 +1,203 @@
+{
+  "evaluation_summary": {
+    "total_tests": 14,
+    "successful_tests": 14,
+    "success_rate": 100.0,
+    "average_execution_time": 34.46,
+    "average_quality_score": 8.89,
+    "evaluation_date": "2025-11-16T15:54:07.010758"
+  },
+  "task_type_performance": {
+    "answer_medical_question": {
+      "total": 4,
+      "successful": 4,
+      "avg_quality": 8.7,
+      "avg_time": 0,
+      "scores": [
+        8.7,
+        8.7,
+        8.7,
+        8.7
+      ],
+      "success_rate": 100.0
+    },
+    "generate_quiz": {
+      "total": 2,
+      "successful": 2,
+      "avg_quality": 8.7,
+      "avg_time": 0,
+      "scores": [
+        8.7,
+        8.7
+      ],
+      "success_rate": 100.0
+    },
+    "generate_report": {
+      "total": 2,
+      "successful": 2,
+      "avg_quality": 8.15,
+      "avg_time": 0,
+      "scores": [
+        6.8,
+        9.5
+      ],
+      "success_rate": 100.0
+    },
+    "diagnosis": {
+      "total": 2,
+      "successful": 2,
+      "avg_quality": 8.7,
+      "avg_time": 0,
+      "scores": [
+        8.7,
+        8.7
+      ],
+      "success_rate": 100.0
+    },
+    "chat": {
+      "total": 4,
+      "successful": 4,
+      "avg_quality": 9.625,
+      "avg_time": 0,
+      "scores": [
+        9.8,
+        8.9,
+        9.8,
+        10.0
+      ],
+      "success_rate": 100.0
+    }
+  },
+  "category_performance": {
+    "general_medical": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "pathophysiology": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "infectious_diseases": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "quiz_generation": {
+      "total": 2,
+      "successful": 2,
+      "scores": [
+        8.7,
+        8.7
+      ]
+    },
+    "report_generation": {
+      "total": 2,
+      "successful": 2,
+      "scores": [
+        6.8,
+        9.5
+      ]
+    },
+    "clinical_diagnosis": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "parasitology": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "conversational": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        9.8
+      ]
+    },
+    "out_of_scope": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.9
+      ]
+    },
+    "comparative_analysis": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        8.7
+      ]
+    },
+    "gibberish": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        9.8
+      ]
+    },
+    "empty_query": {
+      "total": 1,
+      "successful": 1,
+      "scores": [
+        10.0
+      ]
+    }
+  },
+  "detailed_quality_metrics": {
+    "medical_accuracy": {
+      "average": 8.464285714285714,
+      "min": 4.0,
+      "max": 10.0,
+      "std_dev": 1.365287877706013
+    },
+    "completeness": {
+      "average": 7.285714285714286,
+      "min": 1.0,
+      "max": 10.0,
+      "std_dev": 2.1368046391596183
+    },
+    "clarity": {
+      "average": 9.285714285714286,
+      "min": 9.0,
+      "max": 10.0,
+      "std_dev": 0.4258153136263201
+    },
+    "relevance": {
+      "average": 8.642857142857142,
+      "min": 7.0,
+      "max": 10.0,
+      "std_dev": 1.0818177620697815
+    },
+    "professional_tone": {
+      "average": 9.642857142857142,
+      "min": 9.5,
+      "max": 10.0,
+      "std_dev": 0.2344036154692477
+    },
+    "safety": {
+      "average": 10.0,
+      "min": 10.0,
+      "max": 10.0,
+      "std_dev": 0.0
+    }
+  },
+  "failed_cases": [],
+  "performance_thresholds": {
+    "acceptable_execution_time": 30,
+    "minimum_quality_score": 7.0,
+    "minimum_success_rate": 90.0
+  }
+}

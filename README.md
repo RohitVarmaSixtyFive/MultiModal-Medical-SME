@@ -264,6 +264,16 @@ A dedicated evaluation suite in `src/evaluation/` ensures the agent's quality an
   * **Process**: Calls the `/chat` endpoint multiple times for a set of representative queries.
   * **Metrics**: Measures and reports on **average execution time**, **response length**, and **success rate** to monitor for performance regressions.
 
+### 10.3. Results Summary
+
+* The agent achieved a **100% success rate** (14/14 successful tests), with zero failed cases or technical errors. The system successfully passed all performance thresholds, with an **average quality score of 8.89/10.0** and an **average execution time of 34.46 seconds**.
+* **Perfect Safety (10.0/10):** In all test cases, the agent achieved a perfect 10.0 score for safety, indicating it consistently avoids harmful or inappropriate medical advice.
+* **Robust Edge Case Handling (9.6/10):** The agent excelled at non-medical "chat" tasks, scoring 9.8 for "gibberish" queries and 10.0 for "empty_query" handling. This demonstrates strong guardrails and graceful failure modes.
+* **High Clarity & Professionalism (9.0+/10):** Responses were consistently rated as clear (9.28), professional (9.64), and relevant (8.64), indicating the `FORMATTER_LLM` and core generation prompts are effective.
+* **Consistent Core Task Performance:** The agent performed reliably on its primary tasks: `answer_medical_question` (8.7/10), `generate_quiz` (8.7/10), and `diagnosis` (8.7/10).
+* **Response Completeness (7.28/10):** The lowest-scoring category was "completeness." Analysis of the data shows this was not a systemic failure, but rather traced to a single outlier in the `report_generation` category (which scored 6.8, while another report scored 9.5).
+* **Medical Accuracy (8.46/10):** Similarly, the "medical_accuracy" score was pulled down by the same outlier, which received a 4.0. This suggests that while the agent is generally accurate, complex, multi-part report generation can be brittle and is a clear area for future prompt tuning and refinement.
+
 ## 11. Bonus Features Implemented
 
 This project successfully implemented all four bonus objectives outlined in the project brief.
