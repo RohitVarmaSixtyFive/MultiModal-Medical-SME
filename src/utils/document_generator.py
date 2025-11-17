@@ -18,6 +18,11 @@ except ImportError:
     sys.exit(1)
 logger = logging.getLogger(__name__)
 
+import dotenv
+dotenv.load_dotenv()
+
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+
 class DocumentGenerator:
     """Generates documents in various formats (DOCX, PPT, PDF)."""
     
@@ -32,7 +37,7 @@ class DocumentGenerator:
             os.makedirs(os.path.dirname(filepath), exist_ok=True)
 
             answer = re.sub(
-            "http://localhost:8080/static/images/",
+            f"http://{HOST_IP}:8080/static/images/",
             'data/processed/images/',
             answer)
 
@@ -89,7 +94,7 @@ class DocumentGenerator:
             # Call Napkin AI server
             with httpx.Client(timeout=300.0) as client:
                 response = client.post(
-                    "http://localhost:8002/generate_presentation",
+                    f"http://{HOST_IP}:8002/generate_presentation",
                     json=request_data
                 )
                 response.raise_for_status()
@@ -132,7 +137,7 @@ class DocumentGenerator:
             """
 
             answer = re.sub(
-            "http://localhost:8080/static/images/",
+            f"http://{HOST_IP}:8080/static/images/",
             'data/processed/images/',
             answer)
 

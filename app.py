@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import httpx
 import os
 import json
@@ -9,9 +10,12 @@ from pathlib import Path
 from io import BytesIO
 import asyncio
 from typing import Generator
+import dotenv
 
-# --- Configuration ---
-FASTAPI_STREAM_URL = "http://localhost:8080/chat/stream"
+dotenv.load_dotenv()
+
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+FASTAPI_STREAM_URL = f"http://{HOST_IP}:8080/chat/stream"
 CHAT_HISTORY_DIR = Path("chat_sessions")
 
 # Ensure chat history directory exists
@@ -25,9 +29,9 @@ logging.basicConfig(level=logging.INFO,
 logger = logging.getLogger(__name__)
 
 st.set_page_config(
-    page_title="🔬 Pathology SME Agent", 
+    page_title="🔬 PathoGPT", 
     layout="wide", # Use wide layout for more space
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
 # --- Chat History Functions (Retained with minor path modification) ---
@@ -115,6 +119,25 @@ def save_chat_session():
     except Exception as e:
         logger.error(f"Failed to save chat {session_id}: {e}")
 
+def delete_chat_session(session_id):
+    """Deletes a specific chat session's JSON file."""
+    filepath = CHAT_HISTORY_DIR / f"{session_id}.json"
+    if filepath.exists():
+        try:
+            filepath.unlink() # Delete the file
+            logger.info(f"Deleted chat session: {session_id}")
+            # If the deleted session was the current one, start a new chat
+            if session_id == st.session_state.session_id:
+                start_new_chat() # This calls st.rerun()
+            else:
+                st.rerun() # Refresh sidebar if a non-current chat was deleted
+        except Exception as e:
+            logger.error(f"Failed to delete chat {session_id}: {e}")
+            st.error(f"Could not delete chat: {e}")
+    else:
+        logger.warning(f"Attempted to delete non-existent file: {session_id}")
+        st.rerun()
+
 def start_new_chat():
     """Resets the session state to start a new chat."""
     st.session_state.session_id = str(uuid.uuid4())
@@ -181,7 +204,7 @@ def submit_feedback_to_backend(session_id: str, query: str, response: str, feedb
         }
         
         response = httpx.post(
-            "http://localhost:8080/feedback", 
+            f"http://{HOST_IP}:8080/feedback", 
             json=feedback_data,
             timeout=30.0
         )
@@ -213,123 +236,254 @@ if "session_id" not in st.session_state:
 
 ## Sidebar for chat history 📚
 with st.sidebar:
-    st.markdown("## 🔬 Pathology AI Agent")
+    st.markdown("# 🔬 PathoGPT")
     st.markdown("---")
     
     # New Chat Button
-    if st.button("➕ Start New Chat", use_container_width=True, type="primary"):
+    if st.button("Start New Chat", use_container_width=True, type="primary"):
         start_new_chat()
         
     st.markdown("### Recent Sessions")
     
     chat_list = get_chat_list()
     # Use a scrollable container for a cleaner history list
-    with st.container(height=300):
+    with st.container(height=750):
         if chat_list:
             for chat in chat_list:
                 # Highlight the current chat session
                 is_current = chat["session_id"] == st.session_state.session_id
                 
-                # Use st.expander or st.button with custom styling for better look
-                if st.button(
+                with st.expander(
                     chat["title"], 
-                    key=f"sidebar_{chat['session_id']}",
-                    use_container_width=True,
-                    # Conditional style for the current session
-                    help="Click to load this chat session",
+                    expanded=is_current, # Expand the current chat session
                 ):
-                    load_chat_session(chat["session_id"])
+                    
+                    # Display the load button first
+                    load_col, delete_col = st.columns([3, 1])
+                    
+                    with load_col:
+                         if st.button(
+                            "Load Chat", 
+                            key=f"load_sidebar_{chat['session_id']}",
+                            use_container_width=True,
+                            type="primary" if is_current else "secondary"
+                        ):
+                            load_chat_session(chat["session_id"])
+                    
+                    with delete_col:
+                        # Add a delete button
+                        if st.button(
+                            "🗑️", 
+                            key=f"delete_sidebar_{chat['session_id']}",
+                            help="Delete this chat session permanently",
+                            use_container_width=True,
+                        ):
+                            delete_chat_session(chat["session_id"])
+                # Use st.expander or st.button with custom styling for better look
+                # if st.button(
+                #     chat["title"], 
+                #     key=f"sidebar_{chat['session_id']}",
+                #     use_container_width=True,
+                #     # Conditional style for the current session
+                #     help="Click to load this chat session",
+                # ):
+                #     load_chat_session(chat["session_id"])
         else:
             st.info("No previous chats found.")
 
-## Main Chat Interface 💬
-
+## Main Chat Interface
+st.markdown("# ")
+st.markdown("# 🔬 PathoGPT")
 # Custom CSS for sticky footer (a common modern chat design pattern)
+
 st.markdown("""
-    <style>
-        /* This targets the main content area */
-        .main [data-testid="stVerticalBlock"] {
-            padding-bottom: 80px; /* Make space for the sticky footer */
-        }
-        /* Style for the sticky footer (chat input) */
-        .fixed-bottom-bar {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            background-color: white; /* Match Streamlit's background */
-            padding: 10px 10px 10px 10px; /* Add padding */
-            border-top: 1px solid #ddd;
-            z-index: 100; 
-            /* Align with main content by using the sidebar width */
-            margin-left: 200px; /* Approximate sidebar width for 'wide' layout */
-        }
-        /* Adjust for smaller screens (mobile) where sidebar collapses */
-        @media (max-width: 768px) {
-            .fixed-bottom-bar {
-                margin-left: 0;
-            }
-        }
-    </style>
-    """, unsafe_allow_html=True)
+<style>
+
+    /* MAIN LAYOUT --------------------------------------------------------- */
+    .block-container {
+        padding-top: 1rem !important;
+        padding-bottom: 0 !important;
+        max-width: 900px;
+        margin: auto;
+    }
+
+    /* SIDEBAR ------------------------------------------------------------- */
+    [data-testid="stSidebar"] {
+        background: #111 !important;
+        color: white !important;
+    }
+    [data-testid="stSidebar"] * {
+        color: white !important;
+    }
+
+    /* CHAT BUBBLES -------------------------------------------------------- */
+    .chat-message {
+        padding: 12px 16px;
+        border-radius: 16px;
+        margin-bottom: 12px;
+        max-width: 85%;
+        font-size: 1rem;
+        line-height: 1.5;
+    }
+    .user-bubble {
+        background:#0084ff;
+        color: white;
+        margin-left:auto;
+        border-bottom-right-radius: 4px;
+    }
+    .assistant-bubble {
+        background:#f1f0f0;
+        color:black;
+        border-bottom-left-radius: 4px;
+    }
+
+    /* IMAGE PREVIEW ------------------------------------------------------- */
+    .image-preview-box {
+        margin-top: 6px;
+        margin-bottom: 10px;
+        background:#fafafa;
+        padding:6px;
+        border-radius:12px;
+        border:1px solid #ddd;
+        width:180px;
+    }
+    .image-preview-box img {
+        border-radius:10px;
+    }
+
+    /* FIXED INPUT BAR ----------------------------------------------------- */
+    .input-bar {
+        position:fixed;
+        bottom:0;
+        left:0;
+        right:0;
+        padding: 10px 20px;
+        background:white;
+        border-top:1px solid #ddd;
+        z-index:999;
+    }
+
+    .input-inner {
+        display:flex;
+        gap:10px;
+        align-items:center;
+        justify-content:center;
+        max-width:900px;
+        margin:auto;
+    }
+
+    /* Make chat scroll nicely */
+    .main-container {
+        padding-bottom:120px !important;
+    }
+
+    /* --- MODIFIED: Feedback Buttons --- */
+    button[title="This response was helpful"],
+    button[title="This response needs improvement"] {
+        background: none !important;
+        border: none !important;
+        font-size: 1.1rem;
+        padding: 0 !important;
+        margin: 0 !important;
+        color: #888; /* Lighter default color */
+        transform: scale(1.0);
+        transition: transform 0.2s ease, color 0.2s ease;
+    }
+    button[title="This response was helpful"]:hover {
+        color: #0084ff; /* Blue on hover */
+        transform: scale(1.2);
+    }
+    button[title="This response was helpful"]:active {
+        transform: scale(1.0); /* Click effect */
+    }
+    button[title="This response needs improvement"]:hover {
+        color: #ff4b4b; /* Red on hover */
+        transform: scale(1.2);
+    }
+    button[title="This response needs improvement"]:active {
+        transform: scale(1.0); /* Click effect */
+    }
+    /* Remove extra padding from a button's parent column */
+    [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stBlock"] > div[data-testid="stButton"] {
+        padding-left: 0 !important;
+    }
+
+    /* --- MODIFIED: File Uploader --- */
+    [data-testid="stFileUploader"] button[kind="secondary"] {
+        font-size: 0; /* Hide "Browse files" text */
+        width: 38.4px; /* Match text input height */
+        height: 38.4px; /* Match text input height */
+        padding: 0;
+        line-height: 38.4px; /* Center icon vertically */
+    }
+    [data-testid="stFileUploader"] button[kind="secondary"]::before {
+        content: "📎"; /* Add paperclip icon */
+        font-size: 1.2rem; /* Make icon visible */
+        color: #555;
+    }
+    [data-testid="stFileUploader"] button[kind="secondary"]:hover::before {
+        color: #0084ff;
+    }
+    /* Hide the "No file selected" or "filename.jpg" text */
+    [data-testid="stFileUploader"] [data-testid="stText"] {
+        display: none;
+    }
 
 
-# Set the main title to the current chat title
+</style>
+""", unsafe_allow_html=True)
+
+
+
 st.header(st.session_state.current_chat_title)
 
-# Display all chat messages from history
 for i, message in enumerate(st.session_state.messages):
-
-    # Use st.chat_message for modern, clean chat bubbles
-    with st.chat_message(message["role"], avatar="🤖" if message["role"] == "assistant" else "👤"):
+    with st.chat_message(message["role"], avatar="🥼" if message["role"] == "assistant" else "👤"):
         
         # Display the image if it exists (only from the current session's user inputs)
-        # Note: We don't save image bytes, so this only works right after submission.
-        # For a persistent image history, bytes/base64 would need to be saved.
         if message["role"] == "user" and "image_bytes" in message:
             try:
-                # Use BytesIO to correctly display the image from bytes
                 st.image(BytesIO(message["image_bytes"]), caption="Uploaded Image", width=300)
             except Exception as e:
                 st.warning(f"Could not display uploaded image. Error: {e}")
 
-        # Use st.markdown for the content
         st.markdown(message["content"])
         
-        # Add a "Copy" section for assistant messages
-        if message["role"] == "assistant":
-            col1, col2, col3, col4 = st.columns([1, 1, 2, 6])
+        if message["role"] == "assistant" and i > 1:
+            col1, col2, col3, col4 = st.columns([1, 1, 4, 5])
             
             with col1:
                 if st.button("👍", key=f"thumbs_up_{i}", help="This response was helpful"):
-                    # Get the corresponding user query
                     user_query = ""
-                    if i > 0 and st.session_state.messages[i-1]["role"] == "user":
+                    if st.session_state.messages[i-1]["role"] == "user":
                         user_query = st.session_state.messages[i-1]["content"]
                     
-                    result = submit_feedback_to_backend(
-                        session_id=st.session_state.session_id,
-                        query=user_query,
-                        response=message["content"],
-                        feedback_score=1
-                    )
-                    
-                    if result.get("success"):
-                        st.success("Thank you for your positive feedback!", icon="✅")
-                    else:
-                        st.error("Failed to submit feedback. Please try again.")
+                        result = submit_feedback_to_backend(
+                            session_id=st.session_state.session_id,
+                            query=user_query,
+                            response=message["content"],
+                            feedback_score=1
+                        )
+                        
+                        if result.get("success"):
+                            st.session_state[f"show_feedback_success_{i}"] = True
             
             with col2:
                 if st.button("👎", key=f"thumbs_down_{i}", help="This response needs improvement"):
-                    # Get the corresponding user query
                     user_query = ""
-                    if i > 0 and st.session_state.messages[i-1]["role"] == "user":
+                    if st.session_state.messages[i-1]["role"] == "user":
                         user_query = st.session_state.messages[i-1]["content"]
-                    
-                    # Show feedback form for negative feedback
-                    st.session_state[f"show_feedback_form_{i}"] = True
+                        st.session_state[f"show_feedback_form_{i}"] = True
+
+            with col3:
+                clicked = st.button("📋 Copy Response", key=f"copy_btn_{i}")
+
+                if clicked:
+                    st.session_state[f"pending_copy_{i}"] = True
             
-            # Show feedback form for negative feedback
+            if st.session_state.get(f"show_feedback_success_{i}", False):
+                st.success("Thank you for your positive feedback!")
+
             if st.session_state.get(f"show_feedback_form_{i}", False):
                 with st.expander("💬 Tell us how we can improve", expanded=True):
                     feedback_comment = st.text_area(
@@ -355,25 +509,33 @@ for i, message in enumerate(st.session_state.messages):
                             )
                             
                             if result.get("success"):
-                                st.success("Thank you for your feedback! We'll use it to improve the system.", icon="✅")
                                 st.session_state[f"show_feedback_form_{i}"] = False
+                                st.session_state[f"show_feedback_recv_{i}"] = True
                                 st.rerun()
-                            else:
-                                st.error("Failed to submit feedback. Please try again.")
                     
                     with col_cancel:
                         if st.button("Cancel", key=f"cancel_feedback_{i}"):
                             st.session_state[f"show_feedback_form_{i}"] = False
                             st.rerun()
-            # Using an expander is cleaner than a separate text_area
-            with st.expander("📝 Copy Raw Response"):
-                st.text_area(
-                    "Raw Response", 
-                    value=message["content"], 
-                    height=100, 
-                    key=f"copy_{message['content'][:10]}_{uuid.uuid4()}", # Unique key for each message
-                    label_visibility="collapsed",
+            
+            if st.session_state.get(f"show_feedback_recv_{i}", False):
+                st.success("Thank you for your feedback! We'll use it to improve the system.")
+            
+
+            if st.session_state.get(f"pending_copy_{i}", False):
+                components.html(
+                    f"""
+                    <script>
+                        navigator.clipboard.writeText({json.dumps(message["content"])});
+                        window.parent.document.dispatchEvent(new Event("copy_done_{i}"));
+                    </script>
+                    """,
+                    height=0,
+                    width=0,
                 )
+
+                st.session_state[f"pending_copy_{i}"] = False
+                st.success("✔ Copied!")
 
 
 # --- Input Form (Modern Sticky Footer) ---
@@ -384,34 +546,30 @@ with st.container():
     # Use st.form for input grouping and clearing
     with st.form(key="chat_form", clear_on_submit=True):
         
-        # Input columns: Text input (80%) and File/Send (20%)
-        col1, col2, col3 = st.columns([0.75, 0.15, 0.1])
+        col1, col2 = st.columns([0.85, 0.15])
         
         with col1:
-            prompt = st.text_input(
+            prompt = st.text_area(
                 "Ask a question or provide context...", 
-                placeholder="Ask a question or provide context about the pathology/image...", 
-                label_visibility="collapsed"
+                placeholder="Ask a question about pathology or upload an image for analysis.",
+                label_visibility="collapsed",
             )
         
         with col2:
-            # Use st.file_uploader for image upload, give it a cleaner icon look
-            uploaded_file = st.file_uploader(
-                "Upload an Image (PNG/JPG)", 
-                type=["png", "jpg", "jpeg"],
-                label_visibility="collapsed",
-                # Use help text instead of a label
-                help="Upload a histology slide or related image."
-            )
-        
-        with col3:
             # A cleaner, more focused submit button
             submit_button = st.form_submit_button(
-                label="Send", 
-                type="primary", 
-                use_container_width=True,
-                help="Click to send your query to the AI agent."
+                label="Send",
+                type="primary",
+                help="Click to send your query to the AI agent.",
             )
+
+        uploaded_file = st.file_uploader(
+            "Upload an Image (PNG/JPG)", 
+            type=["png", "jpg", "jpeg"],
+            label_visibility="collapsed",
+            help="Upload a histology slide or related image."
+        )
+        
 
     st.markdown('</div>', unsafe_allow_html=True) # Close the sticky footer div
 
@@ -424,7 +582,7 @@ if submit_button and prompt:
     st.session_state.messages.append(user_message)
     
     # 2. Stream response from backend with progress updates
-    with st.chat_message("assistant", avatar="🤖"):
+    with st.chat_message("assistant", avatar="🩺"):
         # Create placeholder for progress updates
         progress_placeholder = st.empty()
         response_placeholder = st.empty()

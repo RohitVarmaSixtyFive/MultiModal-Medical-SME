@@ -41,6 +41,11 @@ except ImportError as e:
     logger.critical(f"Failed to import agent modules: {e}", exc_info=True)
     sys.exit(1)
 
+import dotenv
+dotenv.load_dotenv()
+
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+
 tool_map = {tool.name: tool for tool in generation_tools}
 export_output_dir = "data/exports"
 
@@ -189,7 +194,7 @@ def node_agent_router(state: AgentState) -> dict:
         logger.info(f"Router config", extra={"color": "cyan"})
         logger.info(json.dumps(config, indent=2), extra={"color": "cyan"})
         return {
-            "task_type": config.get("task_type", "chat"),
+            "task_type": config.get("task_type", "chat") if not (config.get("task_type") == "chat" and state.get("image_base64", None)) else "answer_medical_question",
             "context": f"Doc scope: {config.get('doc_scope', 'none')}",
             "image_context": "yes" if config.get("fetch_images", False) else "no",
             "needs_email": config.get("needs_email", False),
@@ -198,7 +203,8 @@ def node_agent_router(state: AgentState) -> dict:
             "export_format": config.get("export_format", None),
             "needs_reasoning": config.get("needs_reasoning", False),
             "explanation_depth": config.get("explanation_depth", "detailed"),
-            "title": config.get("title", "Untitled")
+            "title": config.get("title", "Untitled"),
+            "raw_answer": state.get("standalone_query", "") if config.get("task_type") == "format" else ""
         }
     except Exception as e:
         logger.warning(f"Router failed: {e}. Defaulting to chat.")
@@ -415,7 +421,7 @@ def node_format_answer(state: AgentState) -> dict:
         - Ensure logical flow and readability
         - Do not repeat images or content in the formatted answer.
         - For multiple choice questions, use bullet points or numbered lists as appropriate.
-        - Ignore any instructions about exporting, document generation, or emailing.
+        - Do not bother about any instructions about exporting, document generation, or emailing. Ignore such messages. Focus solely on formatting the content.
 
         Original Query (for context): {query}
 
@@ -447,7 +453,7 @@ def node_format_answer(state: AgentState) -> dict:
         
         formatted_answer = re.sub(
             r'(?:[^\s()\[\]]*?/)?images/textbook',
-            "http://localhost:8080/static/images/textbook",
+            f"http://{HOST_IP}:8080/static/images/textbook",
             formatted_answer
         )
         

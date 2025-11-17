@@ -6,8 +6,13 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.base import MIMEBase
 from email import encoders
 import logging
+import dotenv
 
 logger = logging.getLogger(__name__)
+dotenv.load_dotenv()
+
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+
 
 def _generate_email_template(task_type: str, content: str, has_attachment: bool, export_format: str = None, title: str = "Untitled") -> tuple:
     """
@@ -30,7 +35,7 @@ def _generate_email_template(task_type: str, content: str, has_attachment: bool,
     
     # Convert markdown content to HTML
     content = re.sub(
-            "http://localhost:8080/static/images/",
+            f"http://{HOST_IP}:8080/static/images/",
             'data/processed/images/',
             content)
     content_html = markdown2.markdown(
@@ -84,7 +89,7 @@ def _generate_email_template(task_type: str, content: str, has_attachment: bool,
         
         <div class="signature">
             <p>Best regards,<br>
-            <strong>Contextual Bandit</strong><br>
+            <strong>PathoGPT</strong><br>
             <em>AI-Powered Pathology Assistant</em></p>
         </div>
     </div>

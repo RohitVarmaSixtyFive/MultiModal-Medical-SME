@@ -38,7 +38,11 @@ except Exception as e:
     logger.critical(f"Failed to initialize RAGRetriever: {e}", exc_info=True)
     sys.exit(1)
 
-BASE_SERVER_URL = "http://localhost:8080"
+import dotenv
+dotenv.load_dotenv()
+
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+BASE_SERVER_URL = f"http://{HOST_IP}:8080"
 LOCAL_IMAGE_PATH_PREFIX = "data/processed/images/"
 STATIC_IMAGE_URL_PREFIX = "/static/images/"
 
@@ -233,7 +237,7 @@ def export_to_pdf(title: str, query: str, answer: str, filename: str) -> str:
     try:        
         filepath = document_generator.generate_pdf(title, query, answer, filename)
         
-        download_url = f"http://localhost:8080/download/{filename}"
+        download_url = f"{BASE_SERVER_URL}/download/{filename}"
         
         return f"✓ PDF document created successfully!\n\n[Download PDF]({download_url})"
     
@@ -249,7 +253,7 @@ def export_to_docx(title: str, query: str, answer: str, filename: str) -> str:
     
     try:
         filepath = document_generator.generate_docx(title, query, answer, filename)
-        download_url = f"http://localhost:8080/download/{filename}"
+        download_url = f"{BASE_SERVER_URL}/download/{filename}"
         
         return f"✓ DOCX document created successfully!\n\n[Download DOCX]({download_url})"
     
@@ -303,8 +307,8 @@ def export_to_pptx(title: str, query: str, answer: str, filename: str) -> str:
             pptx_filename = result.get("pptx_path")
             pdf_filename = result.get("pdf_path")
             
-            pptx_download_url = f"http://localhost:8080/download/{pptx_filename}"
-            pdf_download_url = f"http://localhost:8080/download/{pdf_filename}"
+            pptx_download_url = f"{BASE_SERVER_URL}/download/{pptx_filename}"
+            pdf_download_url = f"{BASE_SERVER_URL}/download/{pdf_filename}"
             
             return f"✓ Presentation created successfully!\n\n[Download PPTX]({pptx_download_url})\n[Download PDF Slides]({pdf_download_url})"
         

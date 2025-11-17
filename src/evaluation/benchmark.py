@@ -4,14 +4,19 @@ import statistics
 from typing import List, Dict
 import httpx
 import logging
+import os
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+import dotenv
+dotenv.load_dotenv()
+HOST_IP = os.environ.get("HOST_IP", "localhost")
+
 class PerformanceBenchmark:
     """Simple performance benchmark for the pathology agent."""
     
-    def __init__(self, api_url: str = "http://localhost:8080"):
+    def __init__(self, api_url: str = f"http://{HOST_IP}:8080"):
         self.api_url = api_url
         self.session_id = "benchmark_session"
     

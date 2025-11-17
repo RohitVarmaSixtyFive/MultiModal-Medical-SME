@@ -105,7 +105,7 @@ llm_gemini_query_gen = ChatGoogleGenerativeAI(
 )
 
 llm_gemini_routing = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
+    model="gemini-2.5-flash",
     google_api_key=GEMINI_ROUTING_KEY,
     temperature=0.1
 )
@@ -123,7 +123,7 @@ llm_reasoning = ChatGoogleGenerativeAI(
 )
 
 llm_medic_expert_text = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite", # TODO: MAKE PRO
+    model="gemini-2.5-flash", # TODO: MAKE PRO
     google_api_key=GEMINI_MEDIC_EXPERT_TEXT_KEY,
     temperature=0.1
 )
@@ -131,13 +131,13 @@ llm_medic_expert_text = ChatGoogleGenerativeAI(
 llm_medic_expert_images = ChatMedGemma()
 
 llm_formatter = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
+    model="gemini-2.5-flash",
     google_api_key=GEMINI_FORMATTER_KEY,
     temperature=0.1
 )
 
 llm_presentation = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
+    model="gemini-2.5-flash",
     google_api_key=GEMINI_PRESENTATION_KEY,
     temperature=0.1
 )

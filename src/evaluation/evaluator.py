@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 from dataclasses import dataclass
 import statistics
+import dotenv
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
@@ -25,6 +26,8 @@ except ImportError:
     sys.exit(1)
 
 logger = logging.getLogger(__name__)
+dotenv.load_dotenv()
+HOST_IP = os.environ.get("HOST_IP", "localhost")
 
 @dataclass
 class EvaluationResult:
@@ -39,7 +42,7 @@ class EvaluationResult:
 class PathologyAgentEvaluator:
     """Comprehensive evaluation system for the pathology AI agent."""
     
-    def __init__(self, api_url: str = "http://localhost:8080"):
+    def __init__(self, api_url: str = f"http://{HOST_IP}:8080"):
         self.api_url = api_url
         self.session_id = "evaluation_session"
         self.results: List[EvaluationResult] = []
@@ -415,7 +418,7 @@ async def main():
     try:
         # Test if the API is running
         async with httpx.AsyncClient() as client:
-            response = await client.get("http://localhost:8080/feedback/stats")
+            response = await client.get(f"http://{HOST_IP}:8080/feedback/stats")
             logger.info("API is accessible")
     except Exception as e:
         logger.error(f"Cannot connect to API. Make sure the server is running: {e}")
