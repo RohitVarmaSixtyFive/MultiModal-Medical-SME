@@ -116,9 +116,9 @@ Two distinct collections were designed to accommodate the different metadata str
         * `caption_embedding` (FLOAT_VECTOR, dim=768): Normalized embedding of the `caption_text` field.
         * `bm25_embedding` (SPARSE_VECTOR): Sparse embedding for keyword-based retrieval (BM25).
 
-* **Indexing:** For all the three collections, two indexes each are created:
-    * An HNSW index (`vector_index`) on the `content_embedding` field using the L2 distance metric.
-    * An IVF_FLAT index (`bm25_index`) on the `bm25_embedding` field for efficient keyword-based searches.
+* **Indexing:** For all three collections, two indexes each are created:
+    * An AUTOINDEX (automatically optimized HNSW-based) index (`vector_index`) on the `content_embedding` field using the L2 distance metric.
+    * A SPARSE_INVERTED_INDEX (`sparse_index`) on the `bm25_embedding` field for efficient keyword-based (BM25) searches using Inner Product metric.
 
 ## 5. RAG Retrieval Pipeline
 
